@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import RegistrarServiceWorker from "@/components/RegistrarServiceWorker";
 
 export const metadata: Metadata = {
   title: "Efigenia",
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="es">
       <body className="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <RegistrarServiceWorker />
         {children}
       </body>
     </html>

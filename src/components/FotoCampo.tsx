@@ -43,7 +43,6 @@ export default function FotoCampo({
         ref={inputRef}
         type="file"
         accept="image/*"
-        capture="environment"
         className="hidden"
         onChange={(e) => manejarArchivo(e.target.files?.[0])}
       />

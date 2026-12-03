@@ -1,15 +1,33 @@
 import Link from "next/link";
-import { getSessionContext } from "@/lib/familia";
+import { redirect } from "next/navigation";
+import { getSessionContextConVista } from "@/lib/familia";
 import { getHijos } from "@/lib/hijos";
 import { logout } from "@/app/login/actions";
 import { rolLabels } from "@/lib/supabase/types";
+import { createClient } from "@/lib/supabase/server";
 import { SidebarNavLink, BottomNavLink } from "@/components/NavLink";
 import IdleLogout from "@/components/IdleLogout";
+import VistaPreviaSelector from "@/components/VistaPreviaSelector";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { miembro, familia } = await getSessionContext();
+  const { miembro, familia, vistaPrevia, rolReal, userId } = await getSessionContextConVista();
+  const puedePrevisualizar = rolReal === "superadmin" || familia.owner_user_id === userId;
+  if (miembro.debe_cambiar_password) redirect("/cambiar-password");
   const hijos = await getHijos(familia.id);
   const isViewer = miembro.permiso === "lector";
+
+  // Solo se consulta si hace falta (Superadmin/owner) — la lista de personas
+  // reales de la familia para el selector "Ver como".
+  let miembrosPrevisualizables: { id: string; nombre: string; rol: typeof miembro.rol }[] = [];
+  if (puedePrevisualizar) {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("miembros_familia")
+      .select("id, nombre, rol")
+      .eq("familia_id", familia.id)
+      .order("nombre");
+    miembrosPrevisualizables = data ?? [];
+  }
 
   const navItems = [
     { href: "/dashboard", label: "Inicio", icon: "🏠" },
@@ -36,6 +54,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <div className="mt-auto pt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
           <p className="font-medium text-slate-700 dark:text-slate-200">{miembro.nombre}</p>
           <p>{rolLabels[miembro.rol]}</p>
+          {puedePrevisualizar && (
+            <div className="mt-2">
+              <VistaPreviaSelector vistaActualId={vistaPrevia?.id ?? null} miembros={miembrosPrevisualizables} />
+            </div>
+          )}
           <form action={logout}>
             <button type="submit" className="mt-2 text-rose-500 font-medium">
               Cerrar sesión
@@ -62,6 +85,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
             </button>
           </form>
         </header>
+
+        {vistaPrevia && (
+          <div className="bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 text-xs px-4 py-2 flex items-center justify-between gap-2">
+            <span>
+              👁️ Viendo la app como <strong>{vistaPrevia.nombre}</strong> ({rolLabels[vistaPrevia.rol]}) — tu sesión real
+              sigue siendo la tuya, pero lo que guardes ahora quedará a nombre de {vistaPrevia.nombre}.
+            </span>
+            <div className="md:hidden shrink-0">
+              <VistaPreviaSelector vistaActualId={vistaPrevia.id} miembros={miembrosPrevisualizables} />
+            </div>
+          </div>
+        )}
 
         {/* Selector de hijo (se conserva la ruta actual, solo cambia ?hijo=) */}
         {hijos.length > 0 && (

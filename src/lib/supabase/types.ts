@@ -5,15 +5,43 @@
 
 export type RolFamiliar = "padre_madre_1" | "padre_madre_2" | "cuidador" | "familiar" | "superadmin";
 export type PermisoFamiliar = "editor" | "lector";
-export type CategoriaPregunta =
-  | "bebe"
-  | "padre_madre_1"
-  | "padre_madre_2"
-  | "general"
-  | "embarazo"
-  | "madre";
-export type TipoEntrada = "texto" | "toggle" | "seleccion_unica" | "numero" | "timer" | "escala_1_5" | "foto";
+export type TipoEntrada =
+  | "texto"
+  | "toggle"
+  | "seleccion_unica"
+  | "seleccion_multiple"
+  | "numero"
+  | "timer"
+  | "escala_1_5"
+  | "foto"
+  | "cita"
+  | "audio"
+  | "rango";
 export type TipoRegistro = "sueno" | "alimentacion" | "panal" | "salud" | "animo";
+
+// IDs fijos de las categorías de pregunta sembradas en
+// 0009_categorias_y_permisos.sql — se referencian desde el código (por
+// ejemplo para saber qué categoría corresponde a "bebé en gestación" según
+// el estado del hijo, o para poner "Cita/Calendario" por defecto cuando el
+// tipo de entrada es "cita").
+export const CATEGORIA_GENERAL_ID = "c0000000-0000-4000-8000-000000000001";
+export const CATEGORIA_EMBARAZO_ID = "c0000000-0000-4000-8000-000000000002";
+export const CATEGORIA_BEBE_ID = "c0000000-0000-4000-8000-000000000003";
+export const CATEGORIA_MADRE_ID = "c0000000-0000-4000-8000-000000000004";
+export const CATEGORIA_CITA_ID = "c0000000-0000-4000-8000-000000000005";
+export const CATEGORIA_MENSAJES_VOZ_ID = "c0000000-0000-4000-8000-000000000006";
+export const CATEGORIA_DIARIAS_ID = "c0000000-0000-4000-8000-000000000007";
+export const CATEGORIA_EVENTUALES_ID = "c0000000-0000-4000-8000-000000000008";
+export const CATEGORIA_TERCEROS_ID = "c0000000-0000-4000-8000-000000000009";
+export const CATEGORIA_MEDICO_ID = "c0000000-0000-4000-8000-00000000000a";
+export const CATEGORIA_NOTAS_ID = "c0000000-0000-4000-8000-00000000000b";
+
+export interface CategoriaPregunta {
+  id: string;
+  nombre: string;
+  icono: string | null;
+  orden: number;
+}
 
 export interface Familia {
   id: string;
@@ -33,6 +61,7 @@ export interface MiembroFamilia {
   permiso: PermisoFamiliar;
   avatar_url: string | null;
   notificaciones_activas: boolean;
+  debe_cambiar_password: boolean;
   creado_en: string;
 }
 
@@ -59,7 +88,10 @@ export interface PreguntaDinamica {
   id: string;
   familia_id: string;
   texto: string;
-  categoria: CategoriaPregunta;
+  categoria_id: string;
+  // Independiente del tema (categoria_id): si es true, solo la ven/responden
+  // quienes tengan rol padre_madre_1 o padre_madre_2.
+  solo_padres: boolean;
   tipo_entrada: TipoEntrada;
   opciones: string[] | null;
   obligatoria: boolean;
@@ -67,6 +99,13 @@ export interface PreguntaDinamica {
   activa: boolean;
   icono: string | null;
   es_accion_rapida: boolean;
+  // Preguntas que llena la app sola (mensajes de voz): no se editan ni se
+  // responden a mano desde el panel admin ni desde las preguntas guiadas.
+  es_sistema: boolean;
+  // Favorita: se fija arriba en la pestaña ⭐ del registro rápido.
+  favorita: boolean;
+  // Anotación libre (no es una pregunta): se escribe como nota multilínea.
+  es_nota: boolean;
   creado_en: string;
 }
 
@@ -77,6 +116,13 @@ export interface RespuestaPregunta {
   hijo_id: string | null;
   miembro_id: string;
   valor: string | null;
+  // Override de categoría independiente de la pregunta — solo lo usa la
+  // nota transcrita de un mensaje de voz, que puede caer en una categoría
+  // distinta cada vez según de qué hable. Si es null, se usa la categoría
+  // de la pregunta.
+  categoria_id: string | null;
+  // Igual que en Registro: cuándo se archivó, o null si sigue activo.
+  archivado_en: string | null;
   respondido_en: string;
   creado_en: string;
 }
@@ -90,6 +136,9 @@ export interface Registro {
   detalle: Record<string, unknown>;
   hora_inicio: string;
   hora_fin: string | null;
+  // Cuándo se archivó (null si sigue activo). Un registro archivado sale de
+  // Inicio/Semana/alertas pero sigue disponible en Historial → Ver archivo.
+  archivado_en: string | null;
   creado_en: string;
 }
 
@@ -104,6 +153,16 @@ export interface BienestarPadre {
   tomo_agua_suficiente: boolean | null;
   nota_rapida: string | null;
   creado_en: string;
+}
+
+export interface CitaSeguimiento {
+  id: string;
+  respuesta_id: string;
+  familia_id: string;
+  miembro_id: string;
+  comentario: string | null;
+  archivo_url: string | null;
+  completado_en: string;
 }
 
 export interface MensajeChatIA {
@@ -130,23 +189,18 @@ export const rolLabels: Record<RolFamiliar, string> = {
   superadmin: "Superadmin (administra preguntas)",
 };
 
-export const categoriaLabels: Record<CategoriaPregunta, string> = {
-  bebe: "Bebé",
-  padre_madre_1: "Padre/Madre 1",
-  padre_madre_2: "Padre/Madre 2",
-  general: "General",
-  embarazo: "Embarazo (bebé sin nacer)",
-  madre: "Madre",
-};
-
 export const tipoEntradaLabels: Record<TipoEntrada, string> = {
   texto: "Texto",
   toggle: "Sí/No",
   seleccion_unica: "Selección única",
+  seleccion_multiple: "Selección múltiple",
   numero: "Número",
   timer: "Timer/Duración (min)",
   escala_1_5: "Escala 1-5",
   foto: "Foto",
+  cita: "Cita (con recordatorio)",
+  audio: "Mensaje de voz",
+  rango: "Empezó / Terminó (ej. siesta)",
 };
 
 export function permisoDeRol(rol: RolFamiliar): PermisoFamiliar {

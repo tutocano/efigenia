@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { parseRango, minutosRango } from "@/lib/rango";
 import { getSessionContext } from "@/lib/familia";
 import { createClient } from "@/lib/supabase/server";
 import { getHijos, pickActiveChild } from "@/lib/hijos";
@@ -37,19 +38,21 @@ export default async function SemanaPage({
   desde.setDate(desde.getDate() - 6);
   desde.setHours(0, 0, 0, 0);
 
-  const [{ data: registrosSueno }, { data: registrosSalud }, { data: miembros }, { data: bienestar }, { data: respuestasSemana }] =
+  const [{ data: registrosSueno }, { data: registrosSalud }, { data: miembros }, { data: bienestar }, { data: respuestasSemana }, { data: rangosSemana }, { data: malestarSemana }] =
     await Promise.all([
       supabase
         .from("registros")
         .select("detalle, hora_inicio")
         .eq("hijo_id", hijo.id)
         .eq("tipo", "sueno")
+        .is("archivado_en", null)
         .gte("hora_inicio", desde.toISOString()),
       supabase
         .from("registros")
         .select("detalle, hora_inicio")
         .eq("hijo_id", hijo.id)
         .eq("tipo", "salud")
+        .is("archivado_en", null)
         .gte("hora_inicio", desde.toISOString()),
       supabase.from("miembros_familia").select("id, nombre, rol").eq("familia_id", familia.id).in("rol", ["padre_madre_1", "padre_madre_2"]),
       supabase
@@ -64,6 +67,24 @@ export default async function SemanaPage({
         .from("respuestas_preguntas")
         .select("id")
         .eq("hijo_id", hijo.id)
+        .is("archivado_en", null)
+        .gte("respondido_en", desde.toISOString()),
+      // Siestas registradas como pregunta "Empezó / Terminó": también suman
+      // al gráfico de sueño.
+      supabase
+        .from("respuestas_preguntas")
+        .select("valor, respondido_en, preguntas_dinamicas!inner(tipo_entrada, texto)")
+        .eq("hijo_id", hijo.id)
+        .eq("preguntas_dinamicas.tipo_entrada", "rango")
+        .is("archivado_en", null)
+        .gte("respondido_en", desde.toISOString()),
+      // Malestar registrado como pregunta (acción rápida "Malestar"): suma al gráfico de cólico.
+      supabase
+        .from("respuestas_preguntas")
+        .select("valor, respondido_en, preguntas_dinamicas!inner(texto)")
+        .eq("hijo_id", hijo.id)
+        .ilike("preguntas_dinamicas.texto", "%malestar%")
+        .is("archivado_en", null)
         .gte("respondido_en", desde.toISOString()),
     ]);
 
@@ -71,7 +92,8 @@ export default async function SemanaPage({
     (registrosSueno ?? []).length === 0 &&
     (registrosSalud ?? []).length === 0 &&
     (bienestar ?? []).length === 0 &&
-    (respuestasSemana ?? []).length === 0;
+    (respuestasSemana ?? []).length === 0 &&
+    (rangosSemana ?? []).length === 0;
 
   if (sinDatos) {
     return (
@@ -103,16 +125,23 @@ export default async function SemanaPage({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const minutos = (registrosSueno ?? [])
       .filter((r: any) => r.hora_inicio.slice(0, 10) === clave)
-      .reduce((acc: number, r: any) => acc + (Number(r.detalle?.duracion_minutos) || 0), 0);
+      .reduce((acc: number, r: any) => acc + (Number(r.detalle?.duracion_minutos) || 0), 0) +
+      (rangosSemana ?? [])
+        .filter((r: any) => (r.respondido_en as string).slice(0, 10) === clave && /siesta|sue[nñ]o|dorm/i.test(r.preguntas_dinamicas?.texto ?? ""))
+        .reduce((acc: number, r: any) => acc + (minutosRango(parseRango(r.valor)) || 0), 0);
     return { dia: DIAS_CORTOS[d.getDay()], horas: Math.round((minutos / 60) * 10) / 10 };
   });
 
   const colico: DiaColico[] = dias.map((d) => {
     const clave = claveDia(d);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const episodios = (registrosSalud ?? []).filter(
-      (r: any) => r.hora_inicio.slice(0, 10) === clave && r.detalle?.malestar === "colico"
-    ).length;
+    const episodios =
+      (registrosSalud ?? []).filter(
+        (r: any) => r.hora_inicio.slice(0, 10) === clave && r.detalle?.malestar === "colico"
+      ).length +
+      (malestarSemana ?? []).filter(
+        (r: any) => (r.respondido_en as string).slice(0, 10) === clave && /c[oó]lico/i.test(r.valor ?? "")
+      ).length;
     return { dia: DIAS_CORTOS[d.getDay()], episodios };
   });
 

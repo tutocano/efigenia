@@ -23,52 +23,47 @@ export default function HijosManager({ hijos, canWrite }: { hijos: Hijo[]; canWr
           </button>
         )}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-slate-500 dark:text-slate-400 text-xs uppercase border-b border-slate-100 dark:border-slate-800">
-              <th className="p-3">Nombre</th>
-              <th className="p-3">Estado</th>
-              <th className="p-3">FPP / Nacimiento</th>
-              <th className="p-3">Edad / Semana</th>
-              <th className="p-3">Sexo</th>
-              {canWrite && <th className="p-3">Acciones</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {hijos.map((h) => {
-              const gestacion = estaEnGestacion(h);
-              return (
-                <tr key={h.id} className="text-slate-700 dark:text-slate-200">
-                  <td className="p-3">{h.sexo === "masculino" ? "👦" : h.sexo === "femenino" ? "👧" : "🤰"} {h.nombre}</td>
-                  <td className="p-3">
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${gestacion ? "bg-violet-100 dark:bg-violet-900 text-violet-700 dark:text-violet-300" : "bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300"}`}>
-                      {gestacion ? "En gestación" : "Nacido"}
-                    </span>
-                  </td>
-                  <td className="p-3 text-xs text-slate-500 dark:text-slate-400">
-                    {gestacion ? h.fecha_probable_parto || "—" : h.fecha_nacimiento}
-                  </td>
-                  <td className="p-3 text-xs text-slate-500 dark:text-slate-400">{estadoTexto(h)}</td>
-                  <td className="p-3 text-xs text-slate-500 dark:text-slate-400">
-                    {h.sexo === "masculino" ? "Niño" : h.sexo === "femenino" ? "Niña" : "Por definir"}
-                  </td>
-                  {canWrite && (
-                    <td className="p-3 flex gap-2">
-                      <button onClick={() => setEditing(h.id)} className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">Editar</button>
-                      <button
-                        onClick={() => { if (confirm(`¿Eliminar a ${h.nombre}?`)) startTransition(() => eliminarHijo(h.id)); }}
-                        className="text-xs text-rose-600 dark:text-rose-400 font-medium"
-                      >
-                        Eliminar
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        {hijos.map((h) => {
+          const gestacion = estaEnGestacion(h);
+          return (
+            <div key={h.id} className="p-3">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                {h.sexo === "masculino" ? "👦" : h.sexo === "femenino" ? "👧" : "🤰"} {h.nombre}
+              </p>
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded-full ${gestacion ? "bg-violet-100 dark:bg-violet-900 text-violet-700 dark:text-violet-300" : "bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300"}`}
+                >
+                  {gestacion ? "En gestación" : "Nacido"}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                  {gestacion ? h.fecha_probable_parto || "—" : h.fecha_nacimiento}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                  {estadoTexto(h)}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                  {h.sexo === "masculino" ? "Niño" : h.sexo === "femenino" ? "Niña" : "Por definir"}
+                </span>
+              </div>
+              {canWrite && (
+                <div className="flex gap-3 mt-2">
+                  <button onClick={() => setEditing(h.id)} className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
+                    ✏️ Editar
+                  </button>
+                  <button
+                    onClick={() => { if (confirm(`¿Eliminar a ${h.nombre}?`)) startTransition(() => eliminarHijo(h.id)); }}
+                    className="text-xs text-rose-600 dark:text-rose-400 font-medium"
+                  >
+                    🗑️ Eliminar
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {hijos.length === 0 && <p className="text-xs text-slate-400 p-4">Todavía no hay hijos registrados.</p>}
       </div>
 
       {editing && (

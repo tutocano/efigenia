@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { formatearRango, formatearMultiple } from "@/lib/rango";
 import { getSessionContext } from "@/lib/familia";
 import { createClient } from "@/lib/supabase/server";
 import { getHijos, pickActiveChild } from "@/lib/hijos";
-import HistorialRow from "@/components/HistorialRow";
+import HistorialView, { type ItemHistorial } from "@/components/HistorialView";
 
 const iconosRegistro: Record<string, string> = {
   sueno: "😴",
@@ -27,28 +28,6 @@ function resumenRegistro(tipo: string, detalle: Record<string, unknown>): string
     default:
       return "Registro";
   }
-}
-
-interface ItemHistorial {
-  id: string;
-  kind: "registro" | "respuesta";
-  rawId: string;
-  momento: string;
-  icono: string;
-  texto: string;
-  autor: string | null;
-  fotoUrl?: string | null;
-  etiqueta: string;
-}
-
-// Lunes de la semana calendario a la que pertenece `fecha` (para agrupar).
-function inicioDeSemana(fecha: Date): Date {
-  const d = new Date(fecha);
-  const dia = d.getDay(); // 0 = domingo … 6 = sábado
-  const diff = (dia === 0 ? -6 : 1) - dia; // retrocede hasta el lunes
-  d.setDate(d.getDate() + diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 export default async function HistorialPage({
@@ -76,20 +55,34 @@ export default async function HistorialPage({
 
   const supabase = await createClient();
 
-  const { data: registros } = await supabase
-    .from("registros")
-    .select("*, miembros_familia(nombre)")
-    .eq("hijo_id", hijo.id)
-    .order("hora_inicio", { ascending: false })
-    .limit(100);
+  const [{ data: registros }, { data: respuestas }, { data: categorias }] = await Promise.all([
+    supabase
+      .from("registros")
+      .select("*, miembros_familia(nombre)")
+      .eq("hijo_id", hijo.id)
+      .order("hora_inicio", { ascending: false })
+      .limit(150),
+    supabase
+      .from("respuestas_preguntas")
+      .select("*, preguntas_dinamicas!inner(texto, icono, tipo_entrada, opciones, categoria_id, categorias_pregunta(nombre)), miembros_familia(nombre)")
+      .eq("hijo_id", hijo.id)
+      .order("respondido_en", { ascending: false })
+      .limit(250),
+    supabase.from("categorias_pregunta").select("id, nombre"),
+  ]);
 
-  const { data: respuestas } = await supabase
-    .from("respuestas_preguntas")
-    .select("*, preguntas_dinamicas!inner(texto, icono, tipo_entrada, categoria), miembros_familia(nombre)")
-    .eq("hijo_id", hijo.id)
-    .in("preguntas_dinamicas.categoria", ["bebe", "embarazo", "madre"])
-    .order("respondido_en", { ascending: false })
-    .limit(150);
+  // Mapa para resolver el override de categoría por respuesta (lo usa la
+  // nota transcrita de un mensaje de voz, que puede caer en categorías
+  // distintas a la de su pregunta cada vez).
+  const nombrePorCategoriaId = new Map((categorias ?? []).map((c: any) => [c.id, c.nombre]));
+
+  const idsCitasVisibles = (respuestas ?? [])
+    .filter((r: any) => r.preguntas_dinamicas?.tipo_entrada === "cita")
+    .map((r: any) => r.id);
+  const { data: seguimientosCitas } = idsCitasVisibles.length
+    ? await supabase.from("citas_seguimiento").select("*").in("respuesta_id", idsCitasVisibles)
+    : { data: [] };
+  const seguimientoPorRespuesta = new Map((seguimientosCitas ?? []).map((s: any) => [s.respuesta_id, s]));
 
   const itemsRegistros: ItemHistorial[] = (registros ?? []).map((r: any) => ({
     id: `registro-${r.id}`,
@@ -100,28 +93,94 @@ export default async function HistorialPage({
     texto: resumenRegistro(r.tipo, r.detalle),
     autor: r.miembros_familia?.nombre ?? null,
     etiqueta: "Bebé",
+    archivado: !!r.archivado_en,
   }));
-
-  const etiquetaPorCategoria: Record<string, string> = {
-    bebe: "Bebé",
-    embarazo: "Bebé en gestación",
-    madre: "Madre",
-  };
 
   const itemsRespuestas: ItemHistorial[] = (respuestas ?? []).map((r: any) => {
     const pregunta = r.preguntas_dinamicas;
     const esFoto = pregunta?.tipo_entrada === "foto";
-    const valor = pregunta?.tipo_entrada === "toggle" ? (r.valor === "true" ? "Sí" : "No") : r.valor;
+    const esCita = pregunta?.tipo_entrada === "cita";
+    const esAudio = pregunta?.tipo_entrada === "audio";
+    const valor =
+      pregunta?.tipo_entrada === "toggle"
+        ? r.valor === "true" ? "Sí" : "No"
+        : pregunta?.tipo_entrada === "rango"
+        ? formatearRango(r.valor)
+        : pregunta?.tipo_entrada === "seleccion_multiple"
+        ? formatearMultiple(r.valor)
+        : r.valor;
+
+    // Las fotos con nota se guardan como JSON ({url, nota}) para poder
+    // mostrar ambas juntas; las fotos sin nota siguen siendo solo la URL
+    // (formato anterior, se mantiene compatible).
+    let fotoUrl: string | null = null;
+    let textoFoto = pregunta?.texto ?? "Foto";
+    if (esFoto) {
+      try {
+        const parsed = JSON.parse(r.valor);
+        if (parsed && typeof parsed === "object" && parsed.url) {
+          fotoUrl = parsed.url;
+          textoFoto = parsed.nota ? `${pregunta?.texto ?? "Foto"} · ${parsed.nota}` : pregunta?.texto ?? "Foto";
+        } else {
+          fotoUrl = r.valor;
+        }
+      } catch {
+        fotoUrl = r.valor;
+      }
+    }
+
+    // Las citas se guardan como JSON ({fecha, horasAviso}).
+    let citaFecha: string | null = null;
+    let textoCita = pregunta?.texto ?? "Cita";
+    if (esCita && r.valor) {
+      try {
+        const parsed = JSON.parse(r.valor);
+        if (parsed && typeof parsed === "object" && parsed.fecha) {
+          citaFecha = parsed.fecha;
+          const f = new Date(parsed.fecha);
+          const fmt = f.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + " · " +
+            f.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+          textoCita = `${pregunta?.texto ?? "Cita"}: ${fmt}`;
+        }
+      } catch {
+        // valor inválido, se ignora
+      }
+    }
+    const seguimiento = esCita ? seguimientoPorRespuesta.get(r.id) : null;
+    if (seguimiento) {
+      textoCita += ` · ✅ Hecha${seguimiento.comentario ? `: ${seguimiento.comentario}` : ""}`;
+    }
+    // Si el adjunto de "ya la hice" es una imagen, se muestra como miniatura
+    // igual que las fotos normales; si es un PDF, se deja como texto/enlace.
+    const archivoEsImagen = seguimiento?.archivo_url && /\.(jpg|jpeg|png|webp)$/i.test(seguimiento.archivo_url);
+    if (seguimiento?.archivo_url && !archivoEsImagen) {
+      textoCita += ` · 📄 ${seguimiento.archivo_url}`;
+    }
+
+    // Editar solo tiene sentido para respuestas "simples" (texto, sí/no,
+    // número, selección, escala) — fotos, citas y el audio en sí tienen su
+    // propio flujo (la nota transcrita del audio SÍ se puede corregir).
+    const esEditable = !esFoto && !esCita && !esAudio;
+
     return {
       id: `respuesta-${r.id}`,
       kind: "respuesta" as const,
       rawId: r.id as string,
       momento: r.respondido_en ?? r.creado_en,
-      icono: pregunta?.icono || "📝",
-      texto: esFoto ? pregunta?.texto ?? "Foto" : `${pregunta?.texto ?? "Pregunta"}: ${valor}`,
+      icono: pregunta?.icono || (esCita ? "📅" : esAudio ? "🎙️" : "📝"),
+      texto: esFoto ? textoFoto : esCita ? textoCita : esAudio ? "Mensaje de voz" : `${pregunta?.texto ?? "Pregunta"}: ${valor}`,
       autor: r.miembros_familia?.nombre ?? null,
-      fotoUrl: esFoto ? r.valor : null,
-      etiqueta: etiquetaPorCategoria[pregunta?.categoria] ?? "Bebé",
+      fotoUrl: esCita ? (archivoEsImagen ? seguimiento!.archivo_url : null) : fotoUrl,
+      audioUrl: esAudio ? (r.valor as string) : undefined,
+      etiqueta: nombrePorCategoriaId.get(r.categoria_id) ?? pregunta?.categorias_pregunta?.nombre ?? "General",
+      citaTitulo: esCita ? pregunta?.texto ?? "Cita" : undefined,
+      citaFecha: citaFecha ?? undefined,
+      editable: esEditable,
+      tipoEntrada: esEditable ? pregunta?.tipo_entrada : undefined,
+      opciones: esEditable ? pregunta?.opciones ?? null : undefined,
+      preguntaTexto: esEditable ? pregunta?.texto ?? "Pregunta" : undefined,
+      valorRaw: esEditable ? (r.valor ?? "") : undefined,
+      archivado: !!r.archivado_en,
     };
   });
 
@@ -129,72 +188,5 @@ export default async function HistorialPage({
     (a, b) => new Date(b.momento).getTime() - new Date(a.momento).getTime()
   );
 
-  // Agrupa por semana calendario (lunes a domingo) para que el historial no
-  // quede demasiado largo, conservando el orden ya descendente.
-  const claveSemanaActual = inicioDeSemana(new Date()).toLocaleDateString("en-CA");
-  const grupos: { clave: string; etiqueta: string; items: ItemHistorial[] }[] = [];
-  for (const item of items) {
-    const inicio = inicioDeSemana(new Date(item.momento));
-    const clave = inicio.toLocaleDateString("en-CA"); // YYYY-MM-DD del lunes, estable para agrupar
-    let grupo = grupos.find((g) => g.clave === clave);
-    if (!grupo) {
-      const fin = new Date(inicio);
-      fin.setDate(fin.getDate() + 6);
-      const formatoCorto = (d: Date) => d.toLocaleDateString("es-CO", { day: "numeric", month: "short" });
-      let etiqueta = `Semana del ${formatoCorto(inicio)} al ${formatoCorto(fin)}`;
-      if (clave === claveSemanaActual) etiqueta = `Esta semana · ${etiqueta}`;
-      grupo = { clave, etiqueta, items: [] };
-      grupos.push(grupo);
-    }
-    grupo.items.push(item);
-  }
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <p className="font-semibold text-slate-800 dark:text-slate-100">Historial de {hijo.nombre}</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Todo junto y en orden, agrupado por semana: bebé, bebé en gestación y madre.
-        </p>
-      </div>
-
-      {grupos.map((grupo) => (
-        <div key={grupo.clave}>
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">{grupo.etiqueta}</p>
-          <div className="space-y-2">
-            {grupo.items.map((item) => (
-              <HistorialRow
-                key={item.id}
-                kind={item.kind}
-                rawId={item.rawId}
-                icono={item.icono}
-                texto={item.texto}
-                momento={item.momento}
-                autor={item.autor}
-                canDelete={canDelete}
-                fotoUrl={item.fotoUrl}
-                etiqueta={item.etiqueta}
-              />
-            ))}
-          </div>
-        </div>
-      ))}
-
-      {items.length === 0 && (
-        <div className="text-center py-10 bg-slate-50 dark:bg-slate-800/50 rounded-2xl">
-          <p className="text-3xl mb-2">📜</p>
-          <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
-            Todavía no hay nada registrado para {hijo.nombre}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            Ve a{" "}
-            <Link href="/dashboard" className="text-indigo-600 dark:text-indigo-400 font-medium">
-              Inicio
-            </Link>{" "}
-            y registra la primera actividad — aparecerá aquí al instante.
-          </p>
-        </div>
-      )}
-    </div>
-  );
+  return <HistorialView items={items} canDelete={canDelete} nombreHijo={hijo.nombre} />;
 }

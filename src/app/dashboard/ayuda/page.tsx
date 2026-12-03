@@ -1,12 +1,15 @@
 import { getSessionContext } from "@/lib/familia";
 import { rolLabels } from "@/lib/supabase/types";
 import GuidedTour from "@/components/GuidedTour";
+import { getVideoTutorialUrl, extraerIdYoutube } from "@/lib/configuracion";
 
 export default async function AyudaPage() {
   const { miembro } = await getSessionContext();
   const esLector = miembro.permiso === "lector";
   const esAdminPreguntas = miembro.rol === "superadmin";
   const variantDemo = esLector ? "lector" : esAdminPreguntas ? "superadmin" : "editor";
+  const videoUrl = await getVideoTutorialUrl();
+  const videoId = extraerIdYoutube(videoUrl);
 
   return (
     <div className="space-y-5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
@@ -17,18 +20,20 @@ export default async function AyudaPage() {
         </p>
       </div>
       <GuidedTour variant={variantDemo} />
-            <div>
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Video: cómo funciona Efigenia</p>
-        <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black">
-          <iframe
-            src="https://www.youtube.com/embed/5-5Xj6laZAM"
-            title="Cómo funciona Efigenia"
-            className="w-full h-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowFullScreen
-          />
+      {videoId && (
+        <div>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Video: cómo funciona Efigenia</p>
+          <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black">
+            <iframe
+              src={`https://www.youtube.com/embed/${videoId}`}
+              title="Cómo funciona Efigenia"
+              className="w-full h-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="bg-indigo-50 dark:bg-indigo-950 border border-indigo-100 dark:border-indigo-900 rounded-xl p-4">
         <p className="font-medium text-indigo-700 dark:text-indigo-300 mb-1">Lo que puedes hacer con tu rol</p>
@@ -134,6 +139,13 @@ export default async function AyudaPage() {
             <p className="font-medium">Borré un registro por error, ¿se puede recuperar?</p>
             <p className="text-slate-600 dark:text-slate-300">
               No, al día de hoy borrar es definitivo — así que confirma bien antes de tocar el ícono de basura.
+            </p>
+          </div>
+          <div>
+            <p className="font-medium">Me pidió cambiar la contraseña al entrar, ¿es normal?</p>
+            <p className="text-slate-600 dark:text-slate-300">
+              Sí — la primera vez que entras con la contraseña que te compartieron, Efigenia te pide elegir una
+              propia antes de dejarte ver el resto de la app. Es un solo paso y no lo vuelve a pedir después.
             </p>
           </div>
           <div>

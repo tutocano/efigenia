@@ -41,52 +41,48 @@ export default function MembersManager({
           </button>
         )}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-slate-500 dark:text-slate-400 text-xs uppercase border-b border-slate-100 dark:border-slate-800">
-              <th className="p-3">Nombre</th>
-              <th className="p-3">Correo</th>
-              <th className="p-3">Rol</th>
-              <th className="p-3">Permiso</th>
-              {isOwner && <th className="p-3">Acciones</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {miembros.map((m) => (
-              <tr key={m.id} className="text-slate-700 dark:text-slate-200">
-                <td className="p-3">
-                  {m.nombre} {m.user_id === ownerUserId && <span className="text-[10px] text-indigo-500">(owner)</span>}
-                </td>
-                <td className="p-3 text-xs">{m.email}</td>
-                <td className="p-3">
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800">{rolLabels[m.rol]}</span>
-                </td>
-                <td className={`p-3 text-xs ${m.rol === "familiar" ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`}>
-                  {permisoDe(m.rol)}
-                </td>
-                {isOwner && (
-                  <td className="p-3 flex gap-2">
-                    <button onClick={() => setEditing(m.id)} className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
-                      Editar
-                    </button>
-                    {m.user_id !== ownerUserId && (
-                      <button
-                        onClick={() => {
-                          if (!confirm(`¿Eliminar a ${m.nombre}?`)) return;
-                          startTransition(() => eliminarMiembro(m.id));
-                        }}
-                        className="text-xs text-rose-600 dark:text-rose-400 font-medium"
-                      >
-                        Eliminar
-                      </button>
-                    )}
-                  </td>
+      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        {miembros.map((m) => (
+          <div key={m.id} className="p-3">
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+              {m.nombre} {m.user_id === ownerUserId && <span className="text-[10px] text-indigo-500">(owner)</span>}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{m.email}</p>
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                {rolLabels[m.rol]}
+              </span>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full ${
+                  m.rol === "familiar"
+                    ? "bg-amber-100 dark:bg-amber-900 text-amber-700 dark:text-amber-300"
+                    : "bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300"
+                }`}
+              >
+                {permisoDe(m.rol)}
+              </span>
+            </div>
+            {isOwner && (
+              <div className="flex gap-3 mt-2">
+                <button onClick={() => setEditing(m.id)} className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
+                  ✏️ Editar
+                </button>
+                {m.user_id !== ownerUserId && (
+                  <button
+                    onClick={() => {
+                      if (!confirm(`¿Eliminar a ${m.nombre}?`)) return;
+                      startTransition(() => eliminarMiembro(m.id));
+                    }}
+                    className="text-xs text-rose-600 dark:text-rose-400 font-medium"
+                  >
+                    🗑️ Eliminar
+                  </button>
                 )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+              </div>
+            )}
+          </div>
+        ))}
+        {miembros.length === 0 && <p className="text-xs text-slate-400 p-4">Todavía no hay miembros.</p>}
       </div>
 
       {editing && (
