@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireOwner, requireEditor, requireAdminDePreguntas } from "@/lib/familia";
+import { zonaValida } from "@/lib/zona";
 import type { RolFamiliar } from "@/lib/supabase/types";
 
 // ------------------------------------------------------------------
@@ -39,6 +40,23 @@ export async function actualizarNombreFamilia(nombre: string) {
   if (error) throw new Error(error.message);
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/admin");
+}
+
+// Zona horaria de la familia: define cómo se muestran y se escriben TODAS las
+// fechas y horas de la app. Cualquier miembro con permiso de editar puede
+// cambiarla (por ejemplo al viajar).
+export async function actualizarZonaHoraria(zona: string): Promise<{ error?: string }> {
+  try {
+    if (!zonaValida(zona)) return { error: "Zona horaria no válida." };
+    const { familia } = await requireEditor();
+    const supabase = await createClient();
+    const { error } = await supabase.from("familias").update({ zona_horaria: zona }).eq("id", familia.id);
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard", "layout");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo cambiar la zona horaria." };
+  }
 }
 
 // ------------------------------------------------------------------

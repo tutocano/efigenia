@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SidebarNavLink, BottomNavLink } from "@/components/NavLink";
 import IdleLogout from "@/components/IdleLogout";
 import VistaPreviaSelector from "@/components/VistaPreviaSelector";
+import { ZonaProvider } from "@/components/ZonaProvider";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { miembro, familia, vistaPrevia, rolReal, userId } = await getSessionContextConVista();
@@ -113,7 +114,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </div>
         )}
 
-        <main className="flex-1 p-4 pb-24 md:pb-6 w-full max-w-2xl mx-auto md:mx-0 md:max-w-3xl">{children}</main>
+        <main className="flex-1 p-4 pb-24 md:pb-6 w-full max-w-2xl mx-auto md:mx-0 md:max-w-3xl"><ZonaProvider zona={familia.zona_horaria || "America/Bogota"}>{children}</ZonaProvider></main>
 
         {/* Nav inferior móvil */}
         <nav

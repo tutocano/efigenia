@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionContextConVista } from "@/lib/familia";
 import { createClient } from "@/lib/supabase/server";
 import BienestarForm from "@/components/BienestarForm";
+import { claveDia } from "@/lib/zona";
 import { rolLabels } from "@/lib/supabase/types";
 import type { BienestarPadre } from "@/lib/supabase/types";
 
@@ -10,7 +11,7 @@ export default async function PadresPage() {
   if (miembro.permiso === "lector") redirect("/dashboard");
 
   const supabase = await createClient();
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = claveDia(new Date(), familia.zona_horaria || "America/Bogota");
 
   const [{ data: miembros }, { data: bienestarHoy }, { data: miBienestar }] = await Promise.all([
     supabase.from("miembros_familia").select("*").eq("familia_id", familia.id).neq("rol", "familiar"),

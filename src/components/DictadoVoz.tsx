@@ -4,10 +4,12 @@ import { useState, useTransition } from "react";
 import { interpretarDictado, guardarRespuestasGuiadas, type PropuestaDictado } from "@/app/dashboard/actions";
 import AudioCampo from "./AudioCampo";
 import AvisoDeshacer from "./AvisoDeshacer";
+import { useZona } from "./ZonaProvider";
 
 // "🎙️ Dictar": la persona cuenta lo que pasó en una frase, la IA lo convierte
 // en registros y ella confirma antes de guardar. Nada se guarda sin confirmar.
 export default function DictadoVoz({ hijoId }: { hijoId: string }) {
+  const zona = useZona();
   const [abierto, setAbierto] = useState(false);
   const [audio, setAudio] = useState<Blob | null>(null);
   const [propuestas, setPropuestas] = useState<PropuestaDictado[] | null>(null);
@@ -122,6 +124,7 @@ export default function DictadoVoz({ hijoId }: { hijoId: string }) {
                         {p.respondidoEn && (
                           <span className="block text-[10px] text-slate-400">
                             {new Date(p.respondidoEn).toLocaleString("es-CO", {
+                              timeZone: zona,
                               day: "numeric",
                               month: "short",
                               hour: "2-digit",

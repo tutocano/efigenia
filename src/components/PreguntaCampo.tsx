@@ -4,14 +4,12 @@ import type { PreguntaDinamica } from "@/lib/supabase/types";
 import { useEffect } from "react";
 import FotoCampo from "./FotoCampo";
 import { parseRango } from "@/lib/rango";
+import { isoAInput, inputAIso } from "@/lib/zona";
+import { useZona } from "./ZonaProvider";
 
-function aInputLocal(iso: string) {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 function CampoRango({ valor, onChange }: { valor: string; onChange: (v: string) => void }) {
+  const zona = useZona();
   const r = parseRango(valor);
   // Al abrir (o tras guardar) "Empezó" arranca en el momento actual.
   useEffect(() => {
@@ -20,7 +18,7 @@ function CampoRango({ valor, onChange }: { valor: string; onChange: (v: string) 
   const campo =
     "flex-1 rounded-lg px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs";
   function set(parte: "inicio" | "fin", local: string) {
-    const iso = local ? new Date(local).toISOString() : null;
+    const iso = local ? inputAIso(local, zona) : null;
     const base = r ?? { inicio: new Date().toISOString(), fin: null };
     onChange(JSON.stringify({ ...base, [parte]: iso }));
   }
@@ -28,12 +26,12 @@ function CampoRango({ valor, onChange }: { valor: string; onChange: (v: string) 
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <span className="w-16 text-[11px] text-slate-500">Empezó</span>
-        <input type="datetime-local" value={r ? aInputLocal(r.inicio) : ""} onChange={(e) => set("inicio", e.target.value)} className={campo} />
+        <input type="datetime-local" value={r ? isoAInput(r.inicio, zona) : ""} onChange={(e) => set("inicio", e.target.value)} className={campo} />
       </div>
       <div className="flex items-center gap-2">
         <span className="w-16 text-[11px] text-slate-500">Terminó</span>
-        <input type="datetime-local" value={r?.fin ? aInputLocal(r.fin) : ""} onChange={(e) => set("fin", e.target.value)} className={campo} />
-        <button type="button" onClick={() => set("fin", aInputLocal(new Date().toISOString()))} className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium shrink-0">Ahora</button>
+        <input type="datetime-local" value={r?.fin ? isoAInput(r.fin, zona) : ""} onChange={(e) => set("fin", e.target.value)} className={campo} />
+        <button type="button" onClick={() => set("fin", isoAInput(new Date(), zona))} className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium shrink-0">Ahora</button>
       </div>
       <p className="text-[10px] text-slate-400">Si todavía no termina, déjalo vacío y complétalo después desde Historial.</p>
     </div>

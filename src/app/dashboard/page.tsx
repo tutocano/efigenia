@@ -113,7 +113,7 @@ export default async function InicioPage({
   const conteoHoy: Record<string, number> = {};
   for (const r of (historicoLigero ?? []) as { pregunta_id: string; respondido_en: string }[]) {
     if (!ultimas[r.pregunta_id]) ultimas[r.pregunta_id] = r.respondido_en;
-    if (r.respondido_en >= inicios.diaria) conteoHoy[r.pregunta_id] = (conteoHoy[r.pregunta_id] ?? 0) + 1;
+    if (new Date(r.respondido_en).getTime() >= inicioHoy.getTime()) conteoHoy[r.pregunta_id] = (conteoHoy[r.pregunta_id] ?? 0) + 1;
   }
   const minutosHoy: Record<string, number> = {};
   for (const r of (rangosHoy ?? []) as { pregunta_id: string; valor: string }[]) {
@@ -197,7 +197,7 @@ export default async function InicioPage({
       id: `respuesta-${r.id}`,
       momento: (r.respondido_en ?? r.creado_en) as string,
       icono: r.preguntas_dinamicas?.icono || (r.preguntas_dinamicas?.tipo_entrada === "cita" ? "📅" : "📝"),
-      texto: resumenRespuesta(r),
+      texto: resumenRespuesta(r, zona),
       autor: r.miembros_familia?.nombre ?? null,
     })),
   ]
@@ -244,7 +244,7 @@ export default async function InicioPage({
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Actividad reciente</p>
         <div className="space-y-2">
           {actividadReciente.map((item) => (
-            <ActividadRow key={item.id} icono={item.icono} texto={item.texto} autor={item.autor} momento={item.momento} />
+            <ActividadRow zona={zona} key={item.id} icono={item.icono} texto={item.texto} autor={item.autor} momento={item.momento} />
           ))}
           {actividadReciente.length === 0 && (
             <p className="text-xs text-slate-400">Todavía no hay registros para {hijo.nombre}.</p>
@@ -271,15 +271,15 @@ export default async function InicioPage({
 
 const iconos: Record<string, string> = { sueno: "😴", alimentacion: "🍼", panal: "🧷", salud: "🌡️", animo: "😢" };
 
-function formatFechaHora(iso: string): string {
+function formatFechaHora(iso: string, zona: string): string {
   const fecha = new Date(iso);
-  const clave = fecha.toLocaleDateString("en-CA");
-  const hoy = new Date().toLocaleDateString("en-CA");
-  const ayer = new Date(Date.now() - 86400000).toLocaleDateString("en-CA");
-  const hora = fecha.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+  const clave = fecha.toLocaleDateString("en-CA", { timeZone: zona });
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: zona });
+  const ayer = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", { timeZone: zona });
+  const hora = fecha.toLocaleTimeString("es-CO", { timeZone: zona, hour: "2-digit", minute: "2-digit" });
   if (clave === hoy) return `Hoy · ${hora}`;
   if (clave === ayer) return `Ayer · ${hora}`;
-  const diaMes = fecha.toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+  const diaMes = fecha.toLocaleDateString("es-CO", { timeZone: zona, day: "numeric", month: "short" });
   return `${diaMes} · ${hora}`;
 }
 
@@ -301,21 +301,21 @@ function resumenRegistro(tipo: string, detalle: Record<string, unknown>): string
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function resumenRespuesta(r: any): string {
+function resumenRespuesta(r: any, zona: string): string {
   const pregunta = r.preguntas_dinamicas;
   const tipo = pregunta?.tipo_entrada;
   if (tipo === "foto") return pregunta?.texto ?? "Foto";
   if (tipo === "audio") return "Mensaje de voz";
-  if (tipo === "rango") return `${pregunta?.texto ?? "Registro"}: ${formatearRango(r.valor)}`;
+  if (tipo === "rango") return `${pregunta?.texto ?? "Registro"}: ${formatearRango(r.valor, zona)}`;
   if (tipo === "cita" && r.valor) {
     try {
       const parsed = JSON.parse(r.valor);
       if (parsed?.fecha) {
         const f = new Date(parsed.fecha);
         const fmt =
-          f.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) +
+          f.toLocaleDateString("es-CO", { timeZone: zona, day: "numeric", month: "short" }) +
           " · " +
-          f.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+          f.toLocaleTimeString("es-CO", { timeZone: zona, hour: "2-digit", minute: "2-digit" });
         return `${pregunta?.texto ?? "Cita"}: ${fmt}`;
       }
     } catch {
@@ -329,11 +329,13 @@ function resumenRespuesta(r: any): string {
 }
 
 function ActividadRow({
+  zona,
   icono,
   texto,
   autor,
   momento,
 }: {
+  zona: string;
   icono: string;
   texto: string;
   autor: string | null;
@@ -345,7 +347,7 @@ function ActividadRow({
       <div className="flex-1">
         <p className="text-xs text-slate-700 dark:text-slate-200">{texto}</p>
         <p className="text-[10px] text-slate-400">
-          {formatFechaHora(momento)}
+          {formatFechaHora(momento, zona)}
           {autor ? ` · ${autor}` : ""}
         </p>
       </div>

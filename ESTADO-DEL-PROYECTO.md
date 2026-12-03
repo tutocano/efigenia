@@ -89,6 +89,12 @@ una alternativa válida.
   "Pendientes" en Inicio hasta responderse en su periodo (`lib/zona.ts`).
 - `preguntas_dinamicas.etapa` (todas/embarazo/bebe): se oculta sola según
   `hijos.fecha_nacimiento` (el cambio de etapa ya es automático).
+- **Zona horaria = ajuste de la familia** (`familias.zona_horaria`, editable
+  en Panel admin → Familia). TODO formato/entrada de fecha-hora usa esa zona,
+  nunca la del servidor (UTC en Vercel) ni la del teléfono: `lib/zona.ts`
+  (`claveDia`, `isoAInput`, `inputAIso`, `formatoHora`...) y, en cliente,
+  `useZona()` de `ZonaProvider`. Excepción: la fecha de una Cita es hora "de
+  pared" sin zona.
 - Dictado por voz (`DictadoVoz`, `interpretarDictado`): Gemini propone
   registros desde una frase; la persona confirma antes de guardar.
 

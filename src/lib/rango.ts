@@ -22,16 +22,19 @@ export function minutosRango(r: Rango | null): number | null {
   return m > 0 ? m : null;
 }
 
-function hora(iso: string) {
-  return new Date(iso).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+import { ZONA_DEFECTO } from "./zona";
+export { ZONA_DEFECTO };
+
+function hora(iso: string, zona: string) {
+  return new Date(iso).toLocaleTimeString("es-CO", { timeZone: zona, hour: "2-digit", minute: "2-digit" });
 }
 
-export function formatearRango(valor: string | null | undefined): string {
+export function formatearRango(valor: string | null | undefined, zona: string = ZONA_DEFECTO): string {
   const r = parseRango(valor);
   if (!r) return valor ?? "";
   const min = minutosRango(r);
   const dur = min ? ` (${min >= 60 ? `${Math.floor(min / 60)} h ${min % 60 ? `${min % 60} min` : ""}`.trim() : `${min} min`})` : "";
-  return r.fin ? `${hora(r.inicio)} → ${hora(r.fin)}${dur}` : `${hora(r.inicio)} → en curso`;
+  return r.fin ? `${hora(r.inicio, zona)} → ${hora(r.fin, zona)}${dur}` : `${hora(r.inicio, zona)} → en curso`;
 }
 
 // Respuesta de "selección múltiple": se guarda como arreglo JSON de opciones.

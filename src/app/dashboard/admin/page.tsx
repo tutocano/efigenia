@@ -23,7 +23,7 @@ export default async function AdminFamiliaPage() {
 
   return (
     <div className="space-y-4">
-      {puedeAdministrar && <FamiliaForm nombreInicial={familia.nombre} />}
+      {puedeAdministrar && <FamiliaForm nombreInicial={familia.nombre} zonaInicial={familia.zona_horaria || "America/Bogota"} />}
       <MembersManager miembros={(miembros ?? []) as MiembroFamilia[]} isOwner={isOwner} ownerUserId={familia.owner_user_id} />
       {isOwner && <ConfiguracionApp videoUrlInicial={videoUrl} />}
     </div>

@@ -11,14 +11,10 @@ import {
 } from "@/app/dashboard/actions";
 import { descargarEventoCalendario } from "@/lib/ics";
 import PreguntaCampo from "./PreguntaCampo";
+import { useZona } from "./ZonaProvider";
+import { isoAInput, inputAIso, formatoHora, formatoFechaCorta } from "@/lib/zona";
 import type { PreguntaDinamica, TipoEntrada } from "@/lib/supabase/types";
 
-// Convierte un ISO a formato "YYYY-MM-DDTHH:mm" para el input datetime-local.
-function isoParaInput(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export default function HistorialRow({
   kind,
@@ -65,6 +61,7 @@ export default function HistorialRow({
   seleccionado?: boolean;
   onToggleSeleccion?: () => void;
 }) {
+  const zona = useZona();
   const [pending, startTransition] = useTransition();
   const [ampliar, setAmpliar] = useState(false);
   const [editando, setEditando] = useState(false);
@@ -76,7 +73,7 @@ export default function HistorialRow({
     if (!horaNueva) return;
     setError(null);
     startTransition(async () => {
-      const r = await actualizarMomento(kind, rawId, new Date(horaNueva).toISOString());
+      const r = await actualizarMomento(kind, rawId, inputAIso(horaNueva, zona));
       if (r?.error) setError(r.error);
       else setEditandoHora(false);
     });
@@ -99,8 +96,8 @@ export default function HistorialRow({
     });
   }
 
-  const hora = new Date(momento).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
-  const fechaCorta = new Date(momento).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+  const hora = formatoHora(momento, zona);
+  const fechaCorta = formatoFechaCorta(momento, zona);
 
   const colorEtiqueta: Record<string, string> = {
     Madre: "bg-pink-100 dark:bg-pink-900 text-pink-700 dark:text-pink-300",
@@ -182,7 +179,7 @@ export default function HistorialRow({
               <button
                 type="button"
                 onClick={() => {
-                  setHoraNueva(isoParaInput(momento));
+                  setHoraNueva(isoAInput(momento, zona));
                   setEditandoHora(true);
                 }}
                 className="underline decoration-dotted underline-offset-2 hover:text-indigo-500"
@@ -280,8 +277,9 @@ function FormaEditar({
   onListo: () => void;
   onCancelar: () => void;
 }) {
+  const zona = useZona();
   const [valor, setValor] = useState(valorInicial);
-  const [fecha, setFecha] = useState(isoParaInput(momentoInicial));
+  const [fecha, setFecha] = useState(isoAInput(momentoInicial, zona));
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -297,7 +295,7 @@ function FormaEditar({
     setError(null);
     startTransition(async () => {
       try {
-        const resultado = await actualizarRespuestaPregunta(rawId, valor, new Date(fecha).toISOString());
+        const resultado = await actualizarRespuestaPregunta(rawId, valor, inputAIso(fecha, zona));
         if (resultado?.error) {
           setError(resultado.error);
           return;

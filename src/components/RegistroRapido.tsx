@@ -5,9 +5,12 @@ import { guardarRespuestasGuiadas, alternarFavorita } from "@/app/dashboard/acti
 import type { CategoriaPregunta, PreguntaDinamica } from "@/lib/supabase/types";
 import PreguntaCampo from "./PreguntaCampo";
 import AvisoDeshacer from "./AvisoDeshacer";
+import { useZona } from "./ZonaProvider";
+import { isoAInput, inputAIso } from "@/lib/zona";
 
 const TAB_FAVORITAS = "__favoritas__";
 const TAB_PENDIENTES = "__pendientes__";
+const TAB_TODAS = "__todas__";
 
 // Tipos que se guardan en cuanto se toca la opción (sin botón Guardar).
 const GUARDA_AL_ELEGIR = ["toggle", "seleccion_unica", "escala_1_5"];
@@ -16,11 +19,6 @@ function normalizar(t: string) {
   return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
-// Date -> "YYYY-MM-DDTHH:mm" en hora local (formato de <input type="datetime-local">).
-function aInputLocal(d: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export default function RegistroRapido({
   hijoId,
@@ -50,7 +48,7 @@ export default function RegistroRapido({
     if (p.frecuencia === "siempre") return false;
     const desde = inicios[p.frecuencia === "diaria" ? "diaria" : p.frecuencia === "semanal" ? "semanal" : "mensual"];
     const ultima = ultimas[p.id];
-    return !ultima || ultima < desde;
+    return !ultima || new Date(ultima).getTime() < new Date(desde).getTime();
   };
   const listaPendientes = preguntas.filter(pendiente);
 
@@ -60,9 +58,8 @@ export default function RegistroRapido({
     return [...categorias].filter((c) => conPreguntas.has(c.id)).sort((a, b) => a.orden - b.orden);
   }, [preguntas, categorias]);
 
-  const [tab, setTab] = useState<string>(
-    listaPendientes.length > 0 ? TAB_PENDIENTES : hayFavoritas ? TAB_FAVORITAS : tabsCategoria[0]?.id ?? TAB_FAVORITAS
-  );
+  // Por defecto se muestran TODAS las preguntas, por prioridad; las pestañas solo filtran.
+  const [tab, setTab] = useState<string>(TAB_TODAS);
   const [busqueda, setBusqueda] = useState("");
   // Tarjetas recién guardadas que se mantienen visibles (para poder Deshacer) aunque ya no estén pendientes.
   const [mantener, setMantener] = useState<string[]>([]);
@@ -79,24 +76,28 @@ export default function RegistroRapido({
   const buscando = q.length > 0;
   const tabActiva =
     tab === TAB_PENDIENTES && listaPendientes.length === 0
-      ? hayFavoritas ? TAB_FAVORITAS : tabsCategoria[0]?.id
+      ? TAB_TODAS
       : tab === TAB_FAVORITAS && !hayFavoritas
-      ? tabsCategoria[0]?.id
+      ? TAB_TODAS
       : tab;
 
+  // Siempre ordenadas por prioridad (campo "orden" del Panel admin).
+  const porPrioridad = [...preguntas].sort((a, b) => a.orden - b.orden);
+
   const visiblesBase = buscando
-    ? preguntas.filter((p) => normalizar(p.texto).includes(q))
+    ? porPrioridad.filter((p) => normalizar(p.texto).includes(q))
+    : tabActiva === TAB_TODAS
+    ? porPrioridad
     : tabActiva === TAB_PENDIENTES
-    ? listaPendientes
+    ? porPrioridad.filter(pendiente)
     : tabActiva === TAB_FAVORITAS
-    ? preguntas.filter((p) => favoritas[p.id])
-    : // En las pestañas de categoría, lo periódico que ya se respondió en su periodo se oculta.
-      preguntas.filter((p) => p.categoria_id === tabActiva && (p.frecuencia === "siempre" || pendiente(p)));
+    ? porPrioridad.filter((p) => favoritas[p.id])
+    : porPrioridad.filter((p) => p.categoria_id === tabActiva);
 
   const extra = preguntas.filter(
     (p) => mantener.includes(p.id) && !visiblesBase.some((v) => v.id === p.id) && !buscando && tabActiva !== TAB_FAVORITAS
   );
-  const visibles = [...visiblesBase, ...extra];
+  const visibles = [...visiblesBase, ...extra].sort((a, b) => a.orden - b.orden);
 
   function toggleFavorita(id: string) {
     const nuevo = !favoritas[id];
@@ -118,6 +119,9 @@ export default function RegistroRapido({
 
       {!buscando && (
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+          <TabChip activa={tabActiva === TAB_TODAS} onClick={() => setTab(TAB_TODAS)}>
+            Todas <span className="ml-1 opacity-60">{preguntas.length}</span>
+          </TabChip>
           {listaPendientes.length > 0 && (
             <TabChip activa={tabActiva === TAB_PENDIENTES} onClick={() => setTab(TAB_PENDIENTES)}>
               🕘 Pendientes <span className="ml-1 opacity-70">{listaPendientes.length}</span>
@@ -132,9 +136,7 @@ export default function RegistroRapido({
             <TabChip key={c.id} activa={tabActiva === c.id} onClick={() => setTab(c.id)}>
               {c.icono ? `${c.icono} ` : ""}
               {c.nombre}
-              <span className="ml-1 opacity-60">
-                {preguntas.filter((p) => p.categoria_id === c.id && (p.frecuencia === "siempre" || pendiente(p))).length}
-              </span>
+              <span className="ml-1 opacity-60">{preguntas.filter((p) => p.categoria_id === c.id).length}</span>
             </TabChip>
           ))}
         </div>
@@ -211,6 +213,7 @@ function TarjetaPregunta({
   const [deshacer, setDeshacer] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const zona = useZona();
   const guardaAlElegir = GUARDA_AL_ELEGIR.includes(pregunta.tipo_entrada);
   const permiteFecha = pregunta.tipo_entrada !== "cita";
   const esNota = pregunta.es_nota;
@@ -225,7 +228,7 @@ function TarjetaPregunta({
           {
             preguntaId: pregunta.id,
             valor: valorFinal,
-            respondidoEn: fecha ? new Date(fecha).toISOString() : undefined,
+            respondidoEn: fecha ? inputAIso(fecha, zona) : undefined,
           },
         ]);
         if (r?.error) {
@@ -277,7 +280,7 @@ function TarjetaPregunta({
           <button
             type="button"
             onClick={() => {
-              if (!editandoFecha && !fecha) setFecha(aInputLocal(new Date()));
+              if (!editandoFecha && !fecha) setFecha(isoAInput(new Date(), zona));
               setEditandoFecha((v) => !v);
             }}
             className="text-[11px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"

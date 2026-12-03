@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireEditorConVista } from "@/lib/familia";
 import { CATEGORIA_MENSAJES_VOZ_ID, type TipoRegistro } from "@/lib/supabase/types";
+import { claveDia } from "@/lib/zona";
 import { GoogleGenAI } from "@google/genai";
 
 const gemini = process.env.GEMINI_API_KEY
@@ -472,7 +473,7 @@ export async function guardarBienestar(input: {
 }) {
   const { miembro, familia } = await requireEditorConVista();
   const supabase = await createClient();
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = claveDia(new Date(), familia.zona_horaria || "America/Bogota");
   const { error } = await supabase.from("bienestar_padres").upsert(
     {
       familia_id: familia.id,

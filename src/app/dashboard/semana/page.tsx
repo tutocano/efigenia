@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { parseRango, minutosRango } from "@/lib/rango";
+import { inicioDelDia, claveDia as claveEnZona } from "@/lib/zona";
 import { getSessionContext } from "@/lib/familia";
 import { createClient } from "@/lib/supabase/server";
 import { getHijos, pickActiveChild } from "@/lib/hijos";
@@ -34,9 +35,9 @@ export default async function SemanaPage({
   }
 
   const supabase = await createClient();
-  const desde = new Date();
-  desde.setDate(desde.getDate() - 6);
-  desde.setHours(0, 0, 0, 0);
+  const zona = familia.zona_horaria || "America/Bogota";
+  // Los 7 días se cuentan en la zona horaria de la familia (no la del servidor).
+  const desde = new Date(inicioDelDia(zona).getTime() - 6 * 86400000);
 
   const [{ data: registrosSueno }, { data: registrosSalud }, { data: miembros }, { data: bienestar }, { data: respuestasSemana }, { data: rangosSemana }, { data: malestarSemana }] =
     await Promise.all([
@@ -59,7 +60,7 @@ export default async function SemanaPage({
         .from("bienestar_padres")
         .select("miembro_id, horas_sueno, fecha")
         .eq("familia_id", familia.id)
-        .gte("fecha", desde.toISOString().slice(0, 10)),
+        .gte("fecha", claveEnZona(desde, zona)),
       // Cualquier respuesta a preguntas dinámicas (incluye las de Embarazo/Madre,
       // que son las que sí aplican mientras el hijo todavía no nace). Se usa
       // solo para saber si hubo actividad esta semana, no se grafica.
@@ -113,10 +114,10 @@ export default async function SemanaPage({
     );
   }
 
+  // Cada día se representa a las 12:00 UTC de su fecha en la zona de la familia.
   const dias = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(desde);
-    d.setDate(desde.getDate() + i);
-    return d;
+    const clave = claveEnZona(new Date(desde.getTime() + i * 86400000 + 12 * 3600000), zona);
+    return new Date(`${clave}T12:00:00Z`);
   });
   const claveDia = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -124,12 +125,12 @@ export default async function SemanaPage({
     const clave = claveDia(d);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const minutos = (registrosSueno ?? [])
-      .filter((r: any) => r.hora_inicio.slice(0, 10) === clave)
+      .filter((r: any) => claveEnZona(r.hora_inicio, zona) === clave)
       .reduce((acc: number, r: any) => acc + (Number(r.detalle?.duracion_minutos) || 0), 0) +
       (rangosSemana ?? [])
-        .filter((r: any) => (r.respondido_en as string).slice(0, 10) === clave && /siesta|sue[nñ]o|dorm/i.test(r.preguntas_dinamicas?.texto ?? ""))
+        .filter((r: any) => claveEnZona(r.respondido_en as string, zona) === clave && /siesta|sue[nñ]o|dorm/i.test(r.preguntas_dinamicas?.texto ?? ""))
         .reduce((acc: number, r: any) => acc + (minutosRango(parseRango(r.valor)) || 0), 0);
-    return { dia: DIAS_CORTOS[d.getDay()], horas: Math.round((minutos / 60) * 10) / 10 };
+    return { dia: DIAS_CORTOS[d.getUTCDay()], horas: Math.round((minutos / 60) * 10) / 10 };
   });
 
   const colico: DiaColico[] = dias.map((d) => {
@@ -137,18 +138,18 @@ export default async function SemanaPage({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const episodios =
       (registrosSalud ?? []).filter(
-        (r: any) => r.hora_inicio.slice(0, 10) === clave && r.detalle?.malestar === "colico"
+        (r: any) => claveEnZona(r.hora_inicio, zona) === clave && r.detalle?.malestar === "colico"
       ).length +
       (malestarSemana ?? []).filter(
-        (r: any) => (r.respondido_en as string).slice(0, 10) === clave && /c[oó]lico/i.test(r.valor ?? "")
+        (r: any) => claveEnZona(r.respondido_en as string, zona) === clave && /c[oó]lico/i.test(r.valor ?? "")
       ).length;
-    return { dia: DIAS_CORTOS[d.getDay()], episodios };
+    return { dia: DIAS_CORTOS[d.getUTCDay()], episodios };
   });
 
   const nombresPadres = (miembros ?? []).map((m) => m.nombre);
   const suenoPadres: DiaSuenoPadres[] = dias.map((d) => {
     const clave = claveDia(d);
-    const fila: DiaSuenoPadres = { dia: DIAS_CORTOS[d.getDay()] };
+    const fila: DiaSuenoPadres = { dia: DIAS_CORTOS[d.getUTCDay()] };
     for (const m of miembros ?? []) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const registro = (bienestar as any[] | null)?.find((b) => b.miembro_id === m.id && b.fecha === clave);

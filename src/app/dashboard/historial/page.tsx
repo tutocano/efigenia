@@ -36,6 +36,7 @@ export default async function HistorialPage({
   searchParams: Promise<{ hijo?: string }>;
 }) {
   const { familia, miembro } = await getSessionContext();
+  const zona = familia.zona_horaria || "America/Bogota";
   const canDelete = miembro.permiso === "editor";
   const params = await searchParams;
   const hijos = await getHijos(familia.id);
@@ -105,7 +106,7 @@ export default async function HistorialPage({
       pregunta?.tipo_entrada === "toggle"
         ? r.valor === "true" ? "Sí" : "No"
         : pregunta?.tipo_entrada === "rango"
-        ? formatearRango(r.valor)
+        ? formatearRango(r.valor, zona)
         : pregunta?.tipo_entrada === "seleccion_multiple"
         ? formatearMultiple(r.valor)
         : r.valor;
@@ -138,8 +139,8 @@ export default async function HistorialPage({
         if (parsed && typeof parsed === "object" && parsed.fecha) {
           citaFecha = parsed.fecha;
           const f = new Date(parsed.fecha);
-          const fmt = f.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + " · " +
-            f.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+          const fmt = f.toLocaleDateString("es-CO", { timeZone: zona, day: "numeric", month: "short" }) + " · " +
+            f.toLocaleTimeString("es-CO", { timeZone: zona, hour: "2-digit", minute: "2-digit" });
           textoCita = `${pregunta?.texto ?? "Cita"}: ${fmt}`;
         }
       } catch {

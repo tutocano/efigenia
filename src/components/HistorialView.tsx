@@ -3,6 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import HistorialRow from "./HistorialRow";
+import { useZona } from "./ZonaProvider";
+import { claveDia, lunesDeClave } from "@/lib/zona";
 import { archivarEnLote, eliminarEnLote } from "@/app/dashboard/actions";
 
 export interface ItemHistorial {
@@ -28,22 +30,13 @@ export interface ItemHistorial {
   archivado: boolean;
 }
 
-// Lunes de la semana calendario a la que pertenece `fecha` (para agrupar en la vista de lista).
-function inicioDeSemana(fecha: Date): Date {
-  const d = new Date(fecha);
-  const dia = d.getDay(); // 0 = domingo … 6 = sábado
-  const diff = (dia === 0 ? -6 : 1) - dia; // retrocede hasta el lunes
-  d.setDate(d.getDate() + diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
 // Para el calendario: el día en que "vive" cada entrada. Los registros y
 // respuestas normales usan el día en que se crearon; las citas usan el día
 // del appointment (que puede ser distinto al día en que se registró la cita).
-function fechaCalendario(item: ItemHistorial): string {
-  const base = item.citaFecha ?? item.momento;
-  return new Date(base).toLocaleDateString("en-CA"); // YYYY-MM-DD local
+function fechaCalendario(item: ItemHistorial, zona: string): string {
+  // La fecha de una cita es una hora "de pared" sin zona (YYYY-MM-DDTHH:mm): su día es el escrito.
+  if (item.citaFecha) return item.citaFecha.slice(0, 10);
+  return claveDia(item.momento, zona);
 }
 
 export default function HistorialView({
@@ -258,17 +251,19 @@ function VistaLista({
   items: ItemHistorial[];
   nombreHijo: string;
 }) {
+  const zona = useZona();
   const grupos = useMemo(() => {
-    const claveSemanaActual = inicioDeSemana(new Date()).toLocaleDateString("en-CA");
+    const claveSemanaActual = lunesDeClave(claveDia(new Date(), zona));
     const grupos: { clave: string; etiqueta: string; items: ItemHistorial[] }[] = [];
     for (const item of items) {
-      const inicio = inicioDeSemana(new Date(item.momento));
-      const clave = inicio.toLocaleDateString("en-CA");
+      const clave = lunesDeClave(claveDia(item.momento, zona));
+      const inicio = new Date(`${clave}T12:00:00Z`);
       let grupo = grupos.find((g) => g.clave === clave);
       if (!grupo) {
         const fin = new Date(inicio);
-        fin.setDate(fin.getDate() + 6);
-        const formatoCorto = (d: Date) => d.toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+        fin.setUTCDate(fin.getUTCDate() + 6);
+        const formatoCorto = (d: Date) =>
+          d.toLocaleDateString("es-CO", { timeZone: "UTC", day: "numeric", month: "short" });
         let etiqueta = `Semana del ${formatoCorto(inicio)} al ${formatoCorto(fin)}`;
         if (clave === claveSemanaActual) etiqueta = `Esta semana · ${etiqueta}`;
         grupo = { clave, etiqueta, items: [] };
@@ -277,7 +272,7 @@ function VistaLista({
       grupo.items.push(item);
     }
     return grupos;
-  }, [items]);
+  }, [items, zona]);
 
   return (
     <div className="space-y-5">
@@ -345,7 +340,8 @@ function VistaCalendario({
   seleccionados,
   onToggleSeleccion,
 }: PropsComunes & { items: ItemHistorial[] }) {
-  const hoyClave = new Date().toLocaleDateString("en-CA");
+  const zona = useZona();
+  const hoyClave = claveDia(new Date(), zona);
   const [mes, setMes] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -355,12 +351,12 @@ function VistaCalendario({
   const porDia = useMemo(() => {
     const mapa = new Map<string, ItemHistorial[]>();
     for (const item of items) {
-      const clave = fechaCalendario(item);
+      const clave = fechaCalendario(item, zona);
       if (!mapa.has(clave)) mapa.set(clave, []);
       mapa.get(clave)!.push(item);
     }
     return mapa;
-  }, [items]);
+  }, [items, zona]);
 
   const primerDiaSemana = (mes.getDay() + 6) % 7; // 0 = lunes
   const diasEnMes = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
