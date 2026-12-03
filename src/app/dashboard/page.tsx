@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatearRango, formatearMultiple, parseRango, minutosRango } from "@/lib/rango";
 import { inicioDelDia, inicioDeSemana, inicioDeMes } from "@/lib/zona";
 import DictadoVoz from "@/components/DictadoVoz";
+import InicioTabs from "@/components/InicioTabs";
 import { getSessionContextConVista, esRolPadre as esRolPadreFn } from "@/lib/familia";
 import { createClient } from "@/lib/supabase/server";
 import { getHijos, pickActiveChild, estaEnGestacion, estadoTexto } from "@/lib/hijos";
@@ -48,7 +49,7 @@ export default async function InicioPage({
       .eq("hijo_id", hijo.id)
       .is("archivado_en", null)
       .order("hora_inicio", { ascending: false })
-      .limit(6),
+      .limit(15),
     // "Actividad reciente" antes solo mostraba lo del bebé (sueño, comida,
     // pañal...) — las preguntas guiadas (que es como esta familia registra
     // casi todo) quedaban afuera y parecía que no había pasado nada. Ahora
@@ -59,7 +60,7 @@ export default async function InicioPage({
       .eq("hijo_id", hijo.id)
       .is("archivado_en", null)
       .order("respondido_en", { ascending: false })
-      .limit(6),
+      .limit(15),
     // Solo ids y fechas (sin el valor, que en fotos pesa mucho): sirve para
     // "hace X", el resumen del día y saber qué preguntas periódicas faltan.
     supabase
@@ -201,7 +202,7 @@ export default async function InicioPage({
     })),
   ]
     .sort((a, b) => new Date(b.momento).getTime() - new Date(a.momento).getTime())
-    .slice(0, 6);
+    .slice(0, 15);
 
   return (
     <div className="space-y-4">
@@ -231,40 +232,55 @@ export default async function InicioPage({
 
       {citasProximas.length > 0 && <CitaAlertas citas={citasProximas} />}
 
-      {!isViewer && (
-        <div>
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Acciones rápidas</p>
-          <QuickActions hijoId={hijo.id} preguntasRapidas={preguntasRapidas} ultimas={ultimas} />
-          <DictadoVoz hijoId={hijo.id} />
-        </div>
-      )}
-
-      <div>
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Actividad reciente</p>
-        <div className="space-y-2">
-          {actividadReciente.map((item) => (
-            <ActividadRow zona={zona} key={item.id} icono={item.icono} texto={item.texto} autor={item.autor} momento={item.momento} />
-          ))}
-          {actividadReciente.length === 0 && (
-            <p className="text-xs text-slate-400">Todavía no hay registros para {hijo.nombre}.</p>
-          )}
-        </div>
-      </div>
-
-      {!isViewer && (
-        <div>
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Registrar</p>
-          <RegistroRapido
-            hijoId={hijo.id}
-            // Todas las preguntas activas (también las que son acción rápida), menos el mensaje de voz.
-            preguntas={todasPreguntas.filter((p) => p.tipo_entrada !== "audio")}
-            categorias={categoriasDisponibles}
-            coParent={coParent}
-            ultimas={ultimas}
-            inicios={inicios}
-          />
-        </div>
-      )}
+      <InicioTabs
+        cantidadReciente={actividadReciente.length}
+        registrar={
+          isViewer ? null : (
+            <div className="space-y-5">
+              <div>
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Acciones rápidas</p>
+                <QuickActions hijoId={hijo.id} preguntasRapidas={preguntasRapidas} ultimas={ultimas} />
+                <DictadoVoz hijoId={hijo.id} />
+              </div>
+              <div>
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Preguntas</p>
+                <RegistroRapido
+                  hijoId={hijo.id}
+                  // Todas las preguntas activas (también las que son acción rápida), menos el mensaje de voz.
+                  preguntas={todasPreguntas.filter((p) => p.tipo_entrada !== "audio")}
+                  categorias={categoriasDisponibles}
+                  coParent={coParent}
+                  ultimas={ultimas}
+                  inicios={inicios}
+                />
+              </div>
+            </div>
+          )
+        }
+        reciente={
+          <div className="space-y-2">
+            {actividadReciente.map((item) => (
+              <ActividadRow
+                zona={zona}
+                key={item.id}
+                icono={item.icono}
+                texto={item.texto}
+                autor={item.autor}
+                momento={item.momento}
+              />
+            ))}
+            {actividadReciente.length === 0 && (
+              <p className="text-xs text-slate-400">Todavía no hay registros para {hijo.nombre}.</p>
+            )}
+            <Link
+              href="/dashboard/historial"
+              className="block text-center text-xs text-indigo-600 dark:text-indigo-400 font-medium pt-2"
+            >
+              Ver todo el historial →
+            </Link>
+          </div>
+        }
+      />
     </div>
   );
 }
