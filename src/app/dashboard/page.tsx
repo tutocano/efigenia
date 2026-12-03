@@ -106,7 +106,6 @@ export default async function InicioPage({
     // responde a mano. El "Mensaje de voz" (acción rápida) sí se deja.
     .filter((p) => !p.es_sistema || p.tipo_entrada === "audio");
   const preguntasRapidas = todasPreguntas.filter((p) => p.es_accion_rapida);
-  const preguntasGuiadas = todasPreguntas.filter((p) => !p.es_accion_rapida);
 
   // Última vez por pregunta y conteos de hoy (para el resumen y "hace X").
   const ultimas: Record<string, string> = {};
@@ -257,7 +256,8 @@ export default async function InicioPage({
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Registrar</p>
           <RegistroRapido
             hijoId={hijo.id}
-            preguntas={preguntasGuiadas}
+            // Todas las preguntas activas (también las que son acción rápida), menos el mensaje de voz.
+            preguntas={todasPreguntas.filter((p) => p.tipo_entrada !== "audio")}
             categorias={categoriasDisponibles}
             coParent={coParent}
             ultimas={ultimas}
