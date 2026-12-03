@@ -289,7 +289,7 @@ export async function marcarCitaHecha(
 export async function guardarRespuestasGuiadas(
   hijoId: string | null,
   respuestas: { preguntaId: string; valor: string; respondidoEn?: string }[]
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; ids?: string[] }> {
   try {
     const { miembro, familia } = await requireEditorConVista();
     const supabase = await createClient();
@@ -321,11 +321,11 @@ export async function guardarRespuestasGuiadas(
         respondido_en: r.respondidoEn || new Date().toISOString(),
       }));
     if (rows.length === 0) return {};
-    const { error } = await supabase.from("respuestas_preguntas").insert(rows);
+    const { data: insertadas, error } = await supabase.from("respuestas_preguntas").insert(rows).select("id");
     if (error) return { error: error.message };
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/padres");
-    return {};
+    return { ids: (insertadas ?? []).map((r: { id: string }) => r.id) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar. Intenta de nuevo." };
   }
@@ -606,5 +606,206 @@ export async function alternarFavorita(preguntaId: string, favorita: boolean): P
     return {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo actualizar." };
+  }
+}
+
+
+// Deshacer: borra las respuestas recién guardadas (aviso "Deshacer" de unos segundos).
+export async function deshacerRespuestas(ids: string[]): Promise<{ error?: string }> {
+  try {
+    const { familia } = await requireEditorConVista();
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from("respuestas_preguntas")
+      .delete()
+      .in("id", ids)
+      .eq("familia_id", familia.id);
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/historial");
+    revalidatePath("/dashboard/padres");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo deshacer." };
+  }
+}
+
+// Corrige solo la hora de un registro o respuesta ya guardado (un toque en
+// la hora, en Historial), sin tocar su contenido.
+export async function actualizarMomento(
+  tipo: "registro" | "respuesta",
+  id: string,
+  iso: string
+): Promise<{ error?: string }> {
+  try {
+    if (Number.isNaN(new Date(iso).getTime())) return { error: "Fecha inválida." };
+    const { familia } = await requireEditorConVista();
+    const supabase = await createClient();
+    const q =
+      tipo === "registro"
+        ? supabase.from("registros").update({ hora_inicio: iso }).eq("id", id).eq("familia_id", familia.id)
+        : supabase.from("respuestas_preguntas").update({ respondido_en: iso }).eq("id", id).eq("familia_id", familia.id);
+    const { error } = await q;
+    if (error) return { error: error.message };
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/historial");
+    revalidatePath("/dashboard/semana");
+    revalidatePath("/dashboard/padres");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo cambiar la hora." };
+  }
+}
+
+// ----------------------------------------------------------------------
+// DICTADO POR VOZ: la persona dice una frase ("comió 90 ml a las 3 y cambié
+// pañal sucio") y la IA la convierte en propuestas de registro. NADA se
+// guarda hasta que la persona confirme en pantalla.
+// ----------------------------------------------------------------------
+export interface PropuestaDictado {
+  preguntaId: string;
+  pregunta: string;
+  icono: string | null;
+  valor: string;
+  valorTexto: string;
+  respondidoEn?: string;
+}
+
+export async function interpretarDictado(
+  formData: FormData
+): Promise<{ error?: string; transcripcion?: string; propuestas?: PropuestaDictado[] }> {
+  try {
+    const { familia } = await requireEditorConVista();
+    const supabase = await createClient();
+    if (!gemini) return { error: "El dictado necesita la IA (GEMINI_API_KEY) y no está configurada." };
+
+    const archivo = formData.get("file");
+    if (!(archivo instanceof File)) return { error: "No se recibió ningún audio." };
+    if (archivo.size > 8 * 1024 * 1024) return { error: "El audio es muy largo (máximo ~8 MB)." };
+
+    const { data: preguntas } = await supabase
+      .from("preguntas_dinamicas")
+      .select("id, texto, tipo_entrada, opciones, icono")
+      .eq("familia_id", familia.id)
+      .eq("activa", true)
+      .eq("es_sistema", false)
+      .not("tipo_entrada", "in", "(foto,cita,audio)");
+    const lista = (preguntas ?? []) as {
+      id: string;
+      texto: string;
+      tipo_entrada: string;
+      opciones: string[] | null;
+      icono: string | null;
+    }[];
+    if (lista.length === 0) return { error: "No hay preguntas activas para llenar." };
+
+    const zona = familia.zona_horaria || "America/Bogota";
+    const ahoraLocal = new Date().toLocaleString("es-CO", { timeZone: zona, dateStyle: "full", timeStyle: "short" });
+    const catalogo = lista
+      .map(
+        (p) =>
+          `- id=${p.id} | "${p.texto}" | tipo=${p.tipo_entrada}` +
+          (p.opciones?.length ? ` | opciones=${JSON.stringify(p.opciones)}` : "")
+      )
+      .join("\n");
+
+    const base64Audio = Buffer.from(await archivo.arrayBuffer()).toString("base64");
+    const resultado = await gemini.models.generateContent({
+      model: "gemini-3.6-flash",
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { inlineData: { mimeType: archivo.type || "audio/webm", data: base64Audio } },
+            {
+              text:
+                "Escucha este audio en español de un padre o madre que dicta lo que pasó con su bebé o con ellos. " +
+                "Conviértelo en registros usando SOLO estas preguntas:\n" +
+                catalogo +
+                `\n\nAhora es: ${ahoraLocal} (zona ${zona}), ISO UTC ${new Date().toISOString()}. ` +
+                "Reglas: toggle → valor \"true\" o \"false\"; seleccion_unica → una de las opciones EXACTAS; " +
+                "seleccion_multiple → arreglo JSON de opciones exactas, como texto; numero → solo el número; " +
+                "texto → texto breve; escala_1_5 → 1 a 5; rango → incluye \"inicio\" y, si se dijo, \"fin\" (ISO UTC). " +
+                "Si se menciona una hora o un momento (\"a las 3\", \"hace una hora\", \"anoche\"), calcula \"cuando\" " +
+                "como ISO UTC; si no, déjalo null. No inventes datos que no se dijeron. " +
+                "Responde ÚNICAMENTE con JSON válido, sin bloques de código: " +
+                '{"transcripcion":"...","registros":[{"pregunta_id":"...","valor":"...","cuando":null,"inicio":null,"fin":null}]}',
+            },
+          ],
+        },
+      ],
+    });
+    const limpio = (resultado.text ?? "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+    const parsed = JSON.parse(limpio);
+    const porId = new Map(lista.map((p) => [p.id, p]));
+    const valida = (v: unknown) => (typeof v === "string" && !Number.isNaN(new Date(v).getTime()) ? v : undefined);
+    const propuestas: PropuestaDictado[] = [];
+
+    for (const item of Array.isArray(parsed?.registros) ? parsed.registros : []) {
+      const p = porId.get(String(item?.pregunta_id));
+      if (!p) continue;
+      let valor = "";
+      let valorTexto = "";
+      const crudo = item?.valor == null ? "" : String(item.valor).trim();
+      const igualOpcion = (o: string) => o.toLowerCase().replace(/\s+/g, "") === crudo.toLowerCase().replace(/\s+/g, "");
+
+      if (p.tipo_entrada === "toggle") {
+        valor = /^(true|s[ií]|1)$/i.test(crudo) ? "true" : /^(false|no|0)$/i.test(crudo) ? "false" : "";
+        valorTexto = valor === "true" ? "Sí" : "No";
+      } else if (p.tipo_entrada === "seleccion_unica") {
+        const op = (p.opciones ?? []).find(igualOpcion);
+        if (op) valor = valorTexto = op;
+      } else if (p.tipo_entrada === "seleccion_multiple") {
+        let arr: unknown[] = [];
+        try {
+          arr = JSON.parse(crudo);
+        } catch {
+          arr = crudo.split(",").map((x) => x.trim());
+        }
+        const validas = (Array.isArray(arr) ? arr : [])
+          .map((x) => (p.opciones ?? []).find((o) => o.toLowerCase() === String(x).toLowerCase()))
+          .filter((x): x is string => !!x);
+        if (validas.length) {
+          valor = JSON.stringify(validas);
+          valorTexto = validas.join(", ");
+        }
+      } else if (p.tipo_entrada === "numero" || p.tipo_entrada === "timer") {
+        const n = crudo.replace(",", ".").match(/-?\d+(\.\d+)?/);
+        if (n) valor = valorTexto = n[0];
+      } else if (p.tipo_entrada === "escala_1_5") {
+        const n = Number(crudo);
+        if (n >= 1 && n <= 5) valor = valorTexto = String(Math.round(n));
+      } else if (p.tipo_entrada === "rango") {
+        const inicio = valida(item?.inicio) ?? valida(item?.cuando);
+        if (inicio) {
+          const fin = valida(item?.fin) ?? null;
+          valor = JSON.stringify({ inicio, fin });
+          const h = (iso: string) => new Date(iso).toLocaleTimeString("es-CO", { timeZone: zona, hour: "2-digit", minute: "2-digit" });
+          valorTexto = fin ? `${h(inicio)} → ${h(fin)}` : `${h(inicio)} → en curso`;
+        }
+      } else if (crudo) {
+        valor = valorTexto = crudo;
+      }
+      if (!valor) continue;
+      propuestas.push({
+        preguntaId: p.id,
+        pregunta: p.texto,
+        icono: p.icono,
+        valor,
+        valorTexto,
+        respondidoEn: p.tipo_entrada === "rango" ? undefined : valida(item?.cuando),
+      });
+    }
+
+    if (propuestas.length === 0) {
+      return {
+        error: "No pude convertir eso en registros. Intenta de nuevo, por ejemplo: \"comió biberón a las 3 y pañal sucio\".",
+        transcripcion: String(parsed?.transcripcion ?? ""),
+      };
+    }
+    return { transcripcion: String(parsed?.transcripcion ?? ""), propuestas };
+  } catch (e) {
+    console.error("Dictado:", e);
+    return { error: "No se pudo interpretar el audio. Intenta de nuevo." };
   }
 }

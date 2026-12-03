@@ -6,14 +6,20 @@ import PreguntaCampo from "./PreguntaCampo";
 import type { PreguntaDinamica } from "@/lib/supabase/types";
 import FotoCampo from "./FotoCampo";
 import AudioCampo from "./AudioCampo";
+import HaceTiempo from "./HaceTiempo";
+import AvisoDeshacer from "./AvisoDeshacer";
 
 export default function QuickActions({
   hijoId,
   preguntasRapidas = [],
+  ultimas = {},
 }: {
   hijoId: string;
   preguntasRapidas?: PreguntaDinamica[];
+  /** Última vez (ISO) que se respondió cada pregunta, para mostrar "hace 2 h". */
+  ultimas?: Record<string, string>;
 }) {
+  const [deshacer, setDeshacer] = useState<string[] | null>(null);
   const [textoTemporal, setTextoTemporal] = useState("");
   const [preguntaModal, setPreguntaModal] = useState<PreguntaDinamica | null>(null);
   const [pending, startTransition] = useTransition();
@@ -38,7 +44,8 @@ export default function QuickActions({
           setErrorRapido(resultado.error);
           return;
         }
-        mostrarConfirmacion("¡Guardado!");
+        if (resultado?.ids?.length) setDeshacer(resultado.ids);
+        else mostrarConfirmacion("¡Guardado!");
       } catch (e) {
         setErrorRapido(e instanceof Error ? e.message : "No se pudo guardar. Intenta de nuevo.");
       }
@@ -108,6 +115,9 @@ export default function QuickActions({
           >
             <span className="text-2xl">{p.icono || "⚡"}</span>
             {p.texto}
+            {ultimas[p.id] && (
+              <HaceTiempo iso={ultimas[p.id]} className="block text-[9px] font-normal opacity-60" />
+            )}
           </button>
         ))}
       </div>
@@ -185,6 +195,11 @@ export default function QuickActions({
               Cancelar
             </button>
           </div>
+        </div>
+      )}
+      {deshacer && (
+        <div className="mt-3">
+          <AvisoDeshacer ids={deshacer} onCerrar={() => setDeshacer(null)} />
         </div>
       )}
       {pending && <p className="text-[11px] text-slate-400 mt-2">Guardando…</p>}

@@ -244,6 +244,8 @@ export async function crearPregunta(input: {
   esAccionRapida?: boolean;
   esNota?: boolean;
   favorita?: boolean;
+  frecuencia?: string;
+  etapa?: string;
 }) {
   const { familia } = await requireAdminDePreguntas();
   const supabase = await createClient();
@@ -263,6 +265,8 @@ export async function crearPregunta(input: {
     es_accion_rapida: esAccionRapida,
     es_nota: !!input.esNota,
     favorita: !!input.favorita,
+    frecuencia: input.frecuencia || "siempre",
+    etapa: input.etapa || "todas",
   });
   if (error) throw new Error(error.message);
   revalidatePath("/dashboard/admin/preguntas");
@@ -284,6 +288,8 @@ export async function actualizarPregunta(
     esAccionRapida?: boolean;
     esNota?: boolean;
     favorita?: boolean;
+    frecuencia?: string;
+    etapa?: string;
   }
 ) {
   const { familia } = await requireAdminDePreguntas();
@@ -305,6 +311,8 @@ export async function actualizarPregunta(
       es_accion_rapida: esAccionRapida,
       es_nota: !!input.esNota,
       favorita: !!input.favorita,
+      frecuencia: input.frecuencia || "siempre",
+      etapa: input.etapa || "todas",
     })
     .eq("id", id)
     .eq("familia_id", familia.id);

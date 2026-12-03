@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { formatearRango, formatearMultiple } from "@/lib/rango";
+import { formatearRango, formatearMultiple, parseRango, minutosRango } from "@/lib/rango";
+import { inicioDelDia, inicioDeSemana, inicioDeMes } from "@/lib/zona";
+import DictadoVoz from "@/components/DictadoVoz";
 import { getSessionContextConVista, esRolPadre as esRolPadreFn } from "@/lib/familia";
 import { createClient } from "@/lib/supabase/server";
 import { getHijos, pickActiveChild, estaEnGestacion, estadoTexto } from "@/lib/hijos";
@@ -32,7 +34,14 @@ export default async function InicioPage({
   }
 
   const supabase = await createClient();
-  const [{ data: registros }, { data: respuestasRecientes }] = await Promise.all([
+  const zona = familia.zona_horaria || "America/Bogota";
+  const inicioHoy = inicioDelDia(zona);
+  const inicios = {
+    diaria: inicioHoy.toISOString(),
+    semanal: inicioDeSemana(zona).toISOString(),
+    mensual: inicioDeMes(zona).toISOString(),
+  };
+  const [{ data: registros }, { data: respuestasRecientes }, { data: historicoLigero }, { data: rangosHoy }] = await Promise.all([
     supabase
       .from("registros")
       .select("*, miembros_familia(nombre)")
@@ -51,6 +60,22 @@ export default async function InicioPage({
       .is("archivado_en", null)
       .order("respondido_en", { ascending: false })
       .limit(6),
+    // Solo ids y fechas (sin el valor, que en fotos pesa mucho): sirve para
+    // "hace X", el resumen del día y saber qué preguntas periódicas faltan.
+    supabase
+      .from("respuestas_preguntas")
+      .select("pregunta_id, respondido_en")
+      .eq("hijo_id", hijo.id)
+      .is("archivado_en", null)
+      .order("respondido_en", { ascending: false })
+      .limit(1500),
+    supabase
+      .from("respuestas_preguntas")
+      .select("pregunta_id, valor, preguntas_dinamicas!inner(tipo_entrada)")
+      .eq("hijo_id", hijo.id)
+      .eq("preguntas_dinamicas.tipo_entrada", "rango")
+      .is("archivado_en", null)
+      .gte("respondido_en", inicios.diaria),
   ]);
 
   const gestacion = estaEnGestacion(hijo);
@@ -74,11 +99,40 @@ export default async function InicioPage({
   // otro rol — no importa el tema al que pertenezca.
   const todasPreguntas = ((preguntas ?? []) as PreguntaDinamica[])
     .filter((p) => !p.solo_padres || esRolPadre)
+    // Etapa: lo de "solo embarazo" o "solo después de nacer" se oculta solo
+    // cuando el hijo cambia de etapa (al registrar su fecha de nacimiento).
+    .filter((p) => !p.etapa || p.etapa === "todas" || p.etapa === (gestacion ? "embarazo" : "bebe"))
     // La nota transcrita de un mensaje de voz la llena la app sola — no se
     // responde a mano. El "Mensaje de voz" (acción rápida) sí se deja.
     .filter((p) => !p.es_sistema || p.tipo_entrada === "audio");
   const preguntasRapidas = todasPreguntas.filter((p) => p.es_accion_rapida);
   const preguntasGuiadas = todasPreguntas.filter((p) => !p.es_accion_rapida);
+
+  // Última vez por pregunta y conteos de hoy (para el resumen y "hace X").
+  const ultimas: Record<string, string> = {};
+  const conteoHoy: Record<string, number> = {};
+  for (const r of (historicoLigero ?? []) as { pregunta_id: string; respondido_en: string }[]) {
+    if (!ultimas[r.pregunta_id]) ultimas[r.pregunta_id] = r.respondido_en;
+    if (r.respondido_en >= inicios.diaria) conteoHoy[r.pregunta_id] = (conteoHoy[r.pregunta_id] ?? 0) + 1;
+  }
+  const minutosHoy: Record<string, number> = {};
+  for (const r of (rangosHoy ?? []) as { pregunta_id: string; valor: string }[]) {
+    minutosHoy[r.pregunta_id] = (minutosHoy[r.pregunta_id] ?? 0) + (minutosRango(parseRango(r.valor)) ?? 0);
+  }
+  const resumenHoy = [...todasPreguntas]
+    .filter((p) => (conteoHoy[p.id] ?? 0) > 0 && p.tipo_entrada !== "audio" && p.tipo_entrada !== "foto")
+    .sort((a, b) => Number(b.es_accion_rapida) - Number(a.es_accion_rapida) || a.orden - b.orden)
+    .slice(0, 8)
+    .map((p) => {
+      const min = minutosHoy[p.id];
+      const valor =
+        p.tipo_entrada === "rango" && min
+          ? min >= 60
+            ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`
+            : `${min} min`
+          : String(conteoHoy[p.id]);
+      return { id: p.id, icono: p.icono || (p.es_nota ? "📝" : "•"), texto: p.texto, valor };
+    });
 
   // Solo mamá/papá pueden tener citas y ver sus avisos. Buscamos también
   // quién es "el otro" (para ofrecer el checkbox "avisarle también a...").
@@ -156,10 +210,18 @@ export default async function InicioPage({
         <p className="text-xs opacity-80">
           {hijo.nombre} · {estadoTexto(hijo)}
         </p>
-        <p className="text-sm mt-2 opacity-90">
-          {actividadReciente.length} registro{actividadReciente.length === 1 ? "" : "s"} reciente
-          {actividadReciente.length === 1 ? "" : "s"}
-        </p>
+        <p className="text-[11px] mt-2 opacity-80 font-medium">Hoy</p>
+        {resumenHoy.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5 mt-1">
+            {resumenHoy.map((r) => (
+              <span key={r.id} className="bg-white/20 rounded-full px-2.5 py-1 text-xs">
+                {r.icono} {r.texto} <b>{r.valor}</b>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm mt-1 opacity-90">Todavía no hay registros hoy.</p>
+        )}
       </div>
 
       {isViewer && (
@@ -173,7 +235,8 @@ export default async function InicioPage({
       {!isViewer && (
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Acciones rápidas</p>
-          <QuickActions hijoId={hijo.id} preguntasRapidas={preguntasRapidas} />
+          <QuickActions hijoId={hijo.id} preguntasRapidas={preguntasRapidas} ultimas={ultimas} />
+          <DictadoVoz hijoId={hijo.id} />
         </div>
       )}
 
@@ -197,6 +260,8 @@ export default async function InicioPage({
             preguntas={preguntasGuiadas}
             categorias={categoriasDisponibles}
             coParent={coParent}
+            ultimas={ultimas}
+            inicios={inicios}
           />
         </div>
       )}

@@ -104,6 +104,10 @@ export interface PreguntaDinamica {
   es_sistema: boolean;
   // Favorita: se fija arriba en la pestaña ⭐ del registro rápido.
   favorita: boolean;
+  // Cada cuánto debería responderse: "siempre" (cuando quieras) o una vez por día/semana/mes.
+  frecuencia: "siempre" | "diaria" | "semanal" | "mensual";
+  // Etapa en la que aplica: se oculta sola cuando el hijo cambia de etapa.
+  etapa: "todas" | "embarazo" | "bebe";
   // Anotación libre (no es una pregunta): se escribe como nota multilínea.
   es_nota: boolean;
   creado_en: string;

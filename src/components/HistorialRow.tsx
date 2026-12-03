@@ -7,6 +7,7 @@ import {
   actualizarRespuestaPregunta,
   archivarRegistro,
   archivarRespuestaPregunta,
+  actualizarMomento,
 } from "@/app/dashboard/actions";
 import { descargarEventoCalendario } from "@/lib/ics";
 import PreguntaCampo from "./PreguntaCampo";
@@ -68,6 +69,18 @@ export default function HistorialRow({
   const [ampliar, setAmpliar] = useState(false);
   const [editando, setEditando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editandoHora, setEditandoHora] = useState(false);
+  const [horaNueva, setHoraNueva] = useState("");
+
+  function guardarHora() {
+    if (!horaNueva) return;
+    setError(null);
+    startTransition(async () => {
+      const r = await actualizarMomento(kind, rawId, new Date(horaNueva).toISOString());
+      if (r?.error) setError(r.error);
+      else setEditandoHora(false);
+    });
+  }
 
   function eliminar() {
     if (!confirm("¿Eliminar esta entrada del historial? No se puede deshacer.")) return;
@@ -148,10 +161,43 @@ export default function HistorialRow({
           </span>
         )}
         <p className="text-xs text-slate-700 dark:text-slate-200">{texto}</p>
-        <p className="text-[10px] text-slate-400">
-          {fechaCorta} · {hora}
-          {autor ? ` · ${autor}` : ""}
-        </p>
+        {editandoHora ? (
+          <div className="flex items-center gap-1.5 mt-1" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="datetime-local"
+              value={horaNueva}
+              onChange={(e) => setHoraNueva(e.target.value)}
+              className="flex-1 min-w-0 rounded-lg px-2 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px]"
+            />
+            <button type="button" onClick={guardarHora} disabled={pending || !horaNueva} className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 disabled:opacity-40">
+              {pending ? "…" : "Guardar"}
+            </button>
+            <button type="button" onClick={() => setEditandoHora(false)} className="text-[11px] text-slate-400">
+              Cancelar
+            </button>
+          </div>
+        ) : (
+          <p className="text-[10px] text-slate-400">
+            {canDelete && !modoSeleccion ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setHoraNueva(isoParaInput(momento));
+                  setEditandoHora(true);
+                }}
+                className="underline decoration-dotted underline-offset-2 hover:text-indigo-500"
+                title="Cambiar la hora"
+              >
+                🕐 {fechaCorta} · {hora}
+              </button>
+            ) : (
+              <>
+                {fechaCorta} · {hora}
+              </>
+            )}
+            {autor ? ` · ${autor}` : ""}
+          </p>
+        )}
         {citaFecha && (
           <button
             type="button"

@@ -79,6 +79,19 @@ una alternativa válida.
   pestañas por categoría, buscador y ⭐ favoritas (`favorita`, `es_nota`).
 - Categorías nuevas: Diarias, Eventuales, Cuidado de terceros, Médico, Notas.
 
+## Cambios 3-dic-2026 (registro fácil, v2)
+
+- Opciones (Sí/No, selección, escala) se guardan al tocar, con aviso
+  "↩ Deshacer" de 6 s (`AvisoDeshacer`, `deshacerRespuestas`).
+- Hora corregible con un toque en Historial (`actualizarMomento`).
+- Inicio: resumen "Hoy" arriba y "hace X" en cada acción rápida.
+- `preguntas_dinamicas.frecuencia` (siempre/diaria/semanal/mensual): pestaña
+  "Pendientes" en Inicio hasta responderse en su periodo (`lib/zona.ts`).
+- `preguntas_dinamicas.etapa` (todas/embarazo/bebe): se oculta sola según
+  `hijos.fecha_nacimiento` (el cambio de etapa ya es automático).
+- Dictado por voz (`DictadoVoz`, `interpretarDictado`): Gemini propone
+  registros desde una frase; la persona confirma antes de guardar.
+
 ## Funciones que existen hoy (además de lo obvio: registro guiado, historial,
 semana, bienestar de padres, panel admin)
 

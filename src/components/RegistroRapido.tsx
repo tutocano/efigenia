@@ -4,8 +4,13 @@ import { useMemo, useState, useTransition } from "react";
 import { guardarRespuestasGuiadas, alternarFavorita } from "@/app/dashboard/actions";
 import type { CategoriaPregunta, PreguntaDinamica } from "@/lib/supabase/types";
 import PreguntaCampo from "./PreguntaCampo";
+import AvisoDeshacer from "./AvisoDeshacer";
 
 const TAB_FAVORITAS = "__favoritas__";
+const TAB_PENDIENTES = "__pendientes__";
+
+// Tipos que se guardan en cuanto se toca la opción (sin botón Guardar).
+const GUARDA_AL_ELEGIR = ["toggle", "seleccion_unica", "escala_1_5"];
 
 function normalizar(t: string) {
   return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -22,16 +27,32 @@ export default function RegistroRapido({
   preguntas,
   categorias,
   coParent,
+  ultimas = {},
+  inicios,
 }: {
   hijoId: string | null;
   preguntas: PreguntaDinamica[];
   categorias: CategoriaPregunta[];
   coParent?: { id: string; nombre: string } | null;
+  /** Última respuesta (ISO) por pregunta, para saber qué está pendiente. */
+  ultimas?: Record<string, string>;
+  /** Inicio (ISO) del día, la semana y el mes actuales en la zona de la familia. */
+  inicios: { diaria: string; semanal: string; mensual: string };
 }) {
   const [favoritas, setFavoritas] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(preguntas.map((p) => [p.id, !!p.favorita]))
   );
   const hayFavoritas = preguntas.some((p) => favoritas[p.id]);
+
+  // Pregunta con frecuencia (diaria/semanal/mensual) que todavía no se ha
+  // respondido en el periodo actual.
+  const pendiente = (p: PreguntaDinamica) => {
+    if (p.frecuencia === "siempre") return false;
+    const desde = inicios[p.frecuencia === "diaria" ? "diaria" : p.frecuencia === "semanal" ? "semanal" : "mensual"];
+    const ultima = ultimas[p.id];
+    return !ultima || ultima < desde;
+  };
+  const listaPendientes = preguntas.filter(pendiente);
 
   // Solo hay pestañas para categorías que tienen preguntas.
   const tabsCategoria = useMemo(() => {
@@ -39,8 +60,12 @@ export default function RegistroRapido({
     return [...categorias].filter((c) => conPreguntas.has(c.id)).sort((a, b) => a.orden - b.orden);
   }, [preguntas, categorias]);
 
-  const [tab, setTab] = useState<string>(hayFavoritas ? TAB_FAVORITAS : tabsCategoria[0]?.id ?? TAB_FAVORITAS);
+  const [tab, setTab] = useState<string>(
+    listaPendientes.length > 0 ? TAB_PENDIENTES : hayFavoritas ? TAB_FAVORITAS : tabsCategoria[0]?.id ?? TAB_FAVORITAS
+  );
   const [busqueda, setBusqueda] = useState("");
+  // Tarjetas recién guardadas que se mantienen visibles (para poder Deshacer) aunque ya no estén pendientes.
+  const [mantener, setMantener] = useState<string[]>([]);
 
   if (preguntas.length === 0) {
     return (
@@ -52,13 +77,26 @@ export default function RegistroRapido({
 
   const q = normalizar(busqueda.trim());
   const buscando = q.length > 0;
-  const tabActiva = tab === TAB_FAVORITAS && !hayFavoritas ? tabsCategoria[0]?.id : tab;
+  const tabActiva =
+    tab === TAB_PENDIENTES && listaPendientes.length === 0
+      ? hayFavoritas ? TAB_FAVORITAS : tabsCategoria[0]?.id
+      : tab === TAB_FAVORITAS && !hayFavoritas
+      ? tabsCategoria[0]?.id
+      : tab;
 
-  const visibles = buscando
+  const visiblesBase = buscando
     ? preguntas.filter((p) => normalizar(p.texto).includes(q))
+    : tabActiva === TAB_PENDIENTES
+    ? listaPendientes
     : tabActiva === TAB_FAVORITAS
     ? preguntas.filter((p) => favoritas[p.id])
-    : preguntas.filter((p) => p.categoria_id === tabActiva);
+    : // En las pestañas de categoría, lo periódico que ya se respondió en su periodo se oculta.
+      preguntas.filter((p) => p.categoria_id === tabActiva && (p.frecuencia === "siempre" || pendiente(p)));
+
+  const extra = preguntas.filter(
+    (p) => mantener.includes(p.id) && !visiblesBase.some((v) => v.id === p.id) && !buscando && tabActiva !== TAB_FAVORITAS
+  );
+  const visibles = [...visiblesBase, ...extra];
 
   function toggleFavorita(id: string) {
     const nuevo = !favoritas[id];
@@ -80,6 +118,11 @@ export default function RegistroRapido({
 
       {!buscando && (
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+          {listaPendientes.length > 0 && (
+            <TabChip activa={tabActiva === TAB_PENDIENTES} onClick={() => setTab(TAB_PENDIENTES)}>
+              🕘 Pendientes <span className="ml-1 opacity-70">{listaPendientes.length}</span>
+            </TabChip>
+          )}
           {hayFavoritas && (
             <TabChip activa={tabActiva === TAB_FAVORITAS} onClick={() => setTab(TAB_FAVORITAS)}>
               ⭐ Favoritas
@@ -89,7 +132,9 @@ export default function RegistroRapido({
             <TabChip key={c.id} activa={tabActiva === c.id} onClick={() => setTab(c.id)}>
               {c.icono ? `${c.icono} ` : ""}
               {c.nombre}
-              <span className="ml-1 opacity-60">{preguntas.filter((p) => p.categoria_id === c.id).length}</span>
+              <span className="ml-1 opacity-60">
+                {preguntas.filter((p) => p.categoria_id === c.id && (p.frecuencia === "siempre" || pendiente(p))).length}
+              </span>
             </TabChip>
           ))}
         </div>
@@ -104,11 +149,13 @@ export default function RegistroRapido({
             favorita={!!favoritas[p.id]}
             onToggleFavorita={() => toggleFavorita(p.id)}
             coParent={p.tipo_entrada === "cita" ? coParent : null}
+            onGuardado={() => setMantener((m) => (m.includes(p.id) ? m : [...m, p.id]))}
+            onCerrado={() => setMantener((m) => m.filter((x) => x !== p.id))}
           />
         ))}
         {visibles.length === 0 && (
           <p className="text-xs text-slate-400 py-3 text-center">
-            {buscando ? "No hay coincidencias." : "No hay preguntas en esta pestaña."}
+            {buscando ? "No hay coincidencias." : "Nada pendiente aquí 🎉"}
           </p>
         )}
       </div>
@@ -146,31 +193,38 @@ function TarjetaPregunta({
   favorita,
   onToggleFavorita,
   coParent,
+  onGuardado,
+  onCerrado,
 }: {
   pregunta: PreguntaDinamica;
   hijoId: string | null;
   favorita: boolean;
   onToggleFavorita: () => void;
   coParent?: { id: string; nombre: string } | null;
+  onGuardado: () => void;
+  onCerrado: () => void;
 }) {
   const [valor, setValor] = useState("");
   const [fecha, setFecha] = useState("");
   const [editandoFecha, setEditandoFecha] = useState(false);
   const [pending, startTransition] = useTransition();
-  const [ok, setOk] = useState(false);
+  const [deshacer, setDeshacer] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const guardaAlElegir = GUARDA_AL_ELEGIR.includes(pregunta.tipo_entrada);
   const permiteFecha = pregunta.tipo_entrada !== "cita";
   const esNota = pregunta.es_nota;
 
-  function guardar() {
+  function guardar(valorDirecto?: string) {
+    const valorFinal = valorDirecto ?? valor;
+    if (!valorFinal) return;
     setError(null);
     startTransition(async () => {
       try {
         const r = await guardarRespuestasGuiadas(hijoId, [
           {
             preguntaId: pregunta.id,
-            valor,
+            valor: valorFinal,
             respondidoEn: fecha ? new Date(fecha).toISOString() : undefined,
           },
         ]);
@@ -181,8 +235,10 @@ function TarjetaPregunta({
         setValor("");
         setFecha("");
         setEditandoFecha(false);
-        setOk(true);
-        setTimeout(() => setOk(false), 2500);
+        if (r?.ids?.length) {
+          setDeshacer(r.ids);
+          onGuardado();
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : "No se pudo guardar.");
       }
@@ -206,7 +262,15 @@ function TarjetaPregunta({
         </button>
       </div>
 
-      <PreguntaCampo pregunta={pregunta} valor={valor} onChange={setValor} coParent={coParent} />
+      <PreguntaCampo
+        pregunta={pregunta}
+        valor={valor}
+        onChange={(v) => {
+          setValor(v);
+          if (guardaAlElegir && v) guardar(v);
+        }}
+        coParent={coParent}
+      />
 
       <div className="flex items-center gap-2 mt-2">
         {permiteFecha && (
@@ -221,14 +285,18 @@ function TarjetaPregunta({
             🕐 {fecha ? "Otra hora" : "Ahora"} ▾
           </button>
         )}
-        <button
-          type="button"
-          onClick={guardar}
-          disabled={pending || valor === ""}
-          className="ml-auto px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium disabled:opacity-40"
-        >
-          {pending ? "Guardando…" : esNota ? "Guardar nota" : "Guardar"}
-        </button>
+        {!guardaAlElegir ? (
+          <button
+            type="button"
+            onClick={() => guardar()}
+            disabled={pending || valor === ""}
+            className="ml-auto px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium disabled:opacity-40"
+          >
+            {pending ? "Guardando…" : esNota ? "Guardar nota" : "Guardar"}
+          </button>
+        ) : (
+          <span className="ml-auto text-[10px] text-slate-400">{pending ? "Guardando…" : "Se guarda al tocar"}</span>
+        )}
       </div>
 
       {permiteFecha && editandoFecha && (
@@ -252,7 +320,17 @@ function TarjetaPregunta({
         </div>
       )}
 
-      {ok && <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1.5 font-medium">✅ Guardado</p>}
+      {deshacer && (
+        <div className="mt-2">
+          <AvisoDeshacer
+            ids={deshacer}
+            onCerrar={() => {
+              setDeshacer(null);
+              onCerrado();
+            }}
+          />
+        </div>
+      )}
       {error && <p className="text-[11px] text-rose-500 mt-1.5">{error}</p>}
     </div>
   );

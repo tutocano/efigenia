@@ -142,6 +142,16 @@ export default function PreguntasManager({
                     ⭐ Favorita
                   </span>
                 )}
+                {q.frecuencia !== "siempre" && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900 text-teal-700 dark:text-teal-300">
+                    🔁 {q.frecuencia === "diaria" ? "Diaria" : q.frecuencia === "semanal" ? "Semanal" : "Mensual"}
+                  </span>
+                )}
+                {q.etapa !== "todas" && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-fuchsia-100 dark:bg-fuchsia-900 text-fuchsia-700 dark:text-fuchsia-300">
+                    {q.etapa === "embarazo" ? "🤰 Solo embarazo" : "👶 Solo después de nacer"}
+                  </span>
+                )}
                 {!q.activa && (
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
                     Desactivada
@@ -246,6 +256,8 @@ function PreguntaForm({
     esAccionRapida: boolean;
     esNota: boolean;
     favorita: boolean;
+    frecuencia: string;
+    etapa: string;
   }) => void;
 }) {
   const [texto, setTexto] = useState(inicial?.texto ?? "");
@@ -260,6 +272,8 @@ function PreguntaForm({
   const [esAccionRapida, setEsAccionRapida] = useState(inicial?.es_accion_rapida ?? false);
   const [esNota, setEsNota] = useState(inicial?.es_nota ?? false);
   const [favorita, setFavorita] = useState(inicial?.favorita ?? false);
+  const [frecuencia, setFrecuencia] = useState<string>(inicial?.frecuencia ?? "siempre");
+  const [etapa, setEtapa] = useState<string>(inicial?.etapa ?? "todas");
   const puedeSerAccionRapida = tipoEntrada !== "cita" && tipoEntrada !== "audio";
 
   // Si eliges tipo "Cita", sugerimos automáticamente la categoría
@@ -373,6 +387,24 @@ function PreguntaForm({
           cita se marca "Ya la hice" con comentario y foto/documento opcional.
         </p>
       )}
+      <div>
+        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">¿Cada cuánto se responde?</label>
+        <select value={frecuencia} onChange={(e) => setFrecuencia(e.target.value)} className="w-full rounded-lg px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <option value="siempre">Cuando quiera (sin recordatorio)</option>
+          <option value="diaria">Una vez al día</option>
+          <option value="semanal">Una vez por semana</option>
+          <option value="mensual">Una vez al mes</option>
+        </select>
+        <p className="text-[10px] text-slate-400 mt-1">Las diarias, semanales y mensuales aparecen en &quot;Pendientes&quot; hasta que se responden.</p>
+      </div>
+      <div>
+        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">¿En qué etapa aplica?</label>
+        <select value={etapa} onChange={(e) => setEtapa(e.target.value)} className="w-full rounded-lg px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <option value="todas">Siempre</option>
+          <option value="embarazo">Solo durante el embarazo</option>
+          <option value="bebe">Solo después de nacer</option>
+        </select>
+      </div>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={favorita} onChange={(e) => setFavorita(e.target.checked)} /> ⭐ Favorita (sale
         primero en Inicio)
@@ -427,6 +459,8 @@ function PreguntaForm({
               esAccionRapida,
               esNota,
               favorita,
+              frecuencia,
+              etapa,
             })
           }
           disabled={pending || !texto}
